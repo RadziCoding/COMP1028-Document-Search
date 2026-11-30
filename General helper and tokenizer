@@ -75,7 +75,7 @@ void tokenizeText(char *content, int documentID)
         token = strtok(NULL, " \t\n\r");
     }
 }
-// FUNCTION 1: Count the number of words in a document
+//  Count the number of words in a document
 int countWords(char *content)
 {
     int count = 0;
@@ -97,7 +97,7 @@ int countWords(char *content)
     return count;
 }
 
-// FUNCTION 2: Load multiple documents
+//  Load multiple documents
 int loadDocuments(struct Document documents[],const char *filenames[],int numberOfFiles,int capacity,long *totalWords)
 {
     int loadedDocuments = 0;
@@ -136,7 +136,7 @@ int loadDocuments(struct Document documents[],const char *filenames[],int number
     return loadedDocuments;
 }
 
-// FUNCTION 3: Validate the document collection
+//  Validate the document collection
 int validateCollection(int totalDocuments, long totalWords)
 {
     if (totalDocuments < 50)
@@ -156,7 +156,7 @@ int validateCollection(int totalDocuments, long totalWords)
     return 0;
 }
 
-// FUNCTION 4: Free allocated memory
+//  Free allocated memory
 void freeDocuments(struct Document documents[], int totalDocuments)
 {
     for (int i = 0; i < totalDocuments; i++)
