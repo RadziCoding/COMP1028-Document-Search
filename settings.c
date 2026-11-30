@@ -140,11 +140,66 @@ void change_scoring_mode(){
     }while(switchOption != 2);
 }
 
-/* What the below function should be doing is to change whether stopwords are removed or not
-and if the stopwords are changed, then there should be a prompt to rebuild. Question is: what do
-mean by "removing" stopwords and whether I have to make the rebuilding functionality or whether I have to
-simply tell the user to rebuild it and end it at that.
 
-remove_stopwords(){
-    .   .   .
-}*/
+void remove_stopwords(){
+    
+    int removeOption;
+    char confirmRemove;
+    int settingsChanged = 0; //this is a flag used to determine whether the filter settings have been changed or not.
+    do{
+        if(settingsChanged == 1){
+            printf("Stopword filtering has been changed - Please rebuild the Index Memory.\n");
+        }
+        if(use_stopwords == 1){
+            printf("Filter stopwords: Enabled\n");
+            printf("1. Disable stopword filtering\n");
+        }
+        else{
+            printf("Filter stopwords: Disabled\n");
+            printf("1. Enable stopword filtering\n");
+        }
+        printf("2. Return back to settings\n");
+        printf("Please enter an option (1 or 2):");
+        scanf("%d", &removeOption);
+        switch(removeOption){
+            case 2:
+                printf("Returning back to settings...\n");
+                return;
+            case 1:
+                if(use_stopwords == 1){
+                    printf("After disabling stopword filtering, filler words found in your search query will not be skipped.\n");
+                }
+                else{
+                    printf("After enabling stopword filtering, filler words found in your search query will be skipped.\n");
+                }
+                do{
+                    printf("Do you confirm? (Y/N):");
+                    scanf(" %c", &confirmRemove);
+                    switch(confirmRemove){
+                        case 'Y':
+                            switch(use_stopwords){
+                                case 1:
+                                    use_stopwords = 0;
+                                    settingsChanged = 1;
+                                    printf("Stopword filtering is now disabled!\n");
+                                    break;
+                                case 0:
+                                    use_stopwords = 1;
+                                    settingsChanged = 1;
+                                    printf("Stopword filtering is now enabled!\n");
+                                    break;
+                                }
+                                break;
+                        case 'N':
+                            printf("No changes applied. Returning to previous screen...\n");
+                            break;
+                        default:
+                            printf("Invalid input. Please enter \'Y\' to proceed or \'N\' to decline.\n");
+                    }
+                }while(confirmRemove != 'N' && confirmRemove != 'Y');
+                break;
+        default:
+            printf("Invalid input. Please choose either 1 or 2.\n");
+        }
+    }while(removeOption != 2);
+}
