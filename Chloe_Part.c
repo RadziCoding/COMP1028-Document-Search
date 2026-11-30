@@ -534,6 +534,18 @@ static Result *search_linear (char terms[][MAX_WORD], int nterms, int *count) {
         return results;
 }
 
+// Prints which query terms a document matched (reads the bit mask), e.g. "renewable, energy"
+static void print_matched_terms (FILE *out, char terms[][MAX_WORD], int nterms, uint64_t mask) {
+    int first = 1;
+    for (int i = 0; i < nterms; i++) {
+        if (mask & (UINT64_C(1) << i)) {
+            fprintf (out, ", ");
+        }
+            fprintf (out, "%s", terms[i]);
+            first = 0;
+    }
+}
+
 // Prints a formatted table of the top matching search results
 // Displays each doc's rank, filename, relevance score, and the specific query terms (capped at the max search results)
 static void print_results (FILE *out, char terms[][MAX_WORD], int nterms, Result *results, int count, int max_search_results) {
