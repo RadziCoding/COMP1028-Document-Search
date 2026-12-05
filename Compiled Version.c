@@ -30,6 +30,7 @@
 #include <time.h>       // timing (index build, search) and report timestamp
 #include <dirent.h>     // opendir/readdir: list the files in a folder
 #include <sys/stat.h>   // stat/S_ISREG: check that an entry is a normal file
+#include <limits.h>
 
 /* ---------------------------------------
         SECTION 1: Constants
@@ -282,6 +283,12 @@ static char *read_file(const char *path, long *out_len) {
     }
 
     size_t got = fread(buf, 1, (size_t)len, f);
+
+    if (ferror(f)) {
+    free(buf);
+    fclose(f);
+    return NULL;
+}
 
     buf[got] = '\0';
     fclose(f);
@@ -642,6 +649,11 @@ static void clean_folder_path(char *folder) {
     }
 
     while (len > 1 && (folder[len - 1] == '/' || folder[len - 1] == '\\')) {
+        if (len == 3 &&
+        isalpha((unsigned char)folder[0]) &&
+        folder[1] == ':') {
+        break;
+    }
         folder[len - 1] = '\0';
         len--;
     }
@@ -1666,10 +1678,17 @@ static int read_one_term(FILE *f, int ndocs) {
         term->tail = posting;
         term->doc_freq++;
         g_index.total_postings++;
+
+        if (fscanf(f, " %d:%d", &doc, &freq) != 2 || doc < 0 || doc >= ndocs || doc <= previous_doc || freq < 1 ||g_index.total_postings == LONG_MAX) {
+
+                  printf(" index.dat is corrupt (posting).\n");
+                  return 0;
+        }
     }
 
     return 1;
 }
+
 
 /* Read everything after the header: document table, then all terms.
    Returns 1 on success, 0 on failure. */
@@ -1677,23 +1696,120 @@ static int read_index_body(FILE *f, int ndocs) {
 
     char line[LINE_LEN];
     long nterms = 0;
+    long actual_terms = 0;
 
     if (!read_document_table(f, ndocs)) {
         return 0;
     }
 
-    if (fgets(line, sizeof line, f) == NULL ||
-        sscanf(line, "TERMS %ld", &nterms) != 1 || nterms < 0) {
+    /* Check that document statistics are valid. */
+    for (int i = 0; i < collection.count; i++) {
+
+        if (collection.docs[i].total_terms < 0 || collection.docs[i].unique_terms < 0 || collection.docs[i].unique_terms > collection.docs[i].total_terms) {
+
+            printf(" index.dat is corrupt (document statistics).\n");
+            return 0;
+        }
+    }
+
+    /* Read the TERMS header. */
+    if (fgets(line, sizeof line, f) == NULL || sscanf(line, "TERMS %ld %c", &nterms, &extra) != 1 || nterms < 0) {
 
         printf(" index.dat is corrupt (term header).\n");
         return 0;
     }
 
+    /* Read the expected number of terms. */
     for (long i = 0; i < nterms; i++) {
 
         if (!read_one_term(f, ndocs)) {
             return 0;
         }
+    }
+
+    actual_terms = g_index.unique_terms;
+
+    if (actual_terms != nterms) {
+        printf(" index.dat is corrupt (incorrect term count).\n");
+        return 0;
+    }
+
+    /* Recalculate the statistics from the posting lists. */
+    long *doc_total = calloc((size_t)ndocs, sizeof(long));
+    long *doc_unique = calloc((size_t)ndocs, sizeof(long));
+
+    if (doc_total == NULL || doc_unique == NULL) {
+        free(doc_total);
+        free(doc_unique);
+        printf(" Out of memory.\n");
+        return 0;
+    }
+
+    for (int i = 0; i < HASH_SIZE; i++) {
+
+        Term *term = g_index.buckets[i];
+
+        while (term != NULL) {
+
+            for (Posting *p = term->head; p != NULL; p = p->next) {
+
+                if (p->doc_id < 0 || p->doc_id >= ndocs ||
+                    p->freq < 1) {
+
+                    free(doc_total);
+                    free(doc_unique);
+                    printf(" index.dat is corrupt (invalid posting).\n");
+                    return 0;
+                }
+
+                if (doc_total[p->doc_id] > LONG_MAX - p->freq) {
+
+                          free(doc_total);
+                          free(doc_unique);
+
+                          printf(" index.dat is corrupt (posting frequency overflow).\n");
+                          return 0;
+                }
+
+                      doc_total[p->doc_id] += p->freq;
+                      doc_unique[p->doc_id]++;
+            }
+
+            term = term->next;
+        }
+    }
+
+    /* Compare reconstructed statistics with the document table. */
+    for (int i = 0; i < ndocs; i++) {
+
+        if (doc_total[i] != collection.docs[i].total_terms || doc_unique[i] != collection.docs[i].unique_terms) {
+
+            free(doc_total);
+            free(doc_unique);
+
+            printf(" index.dat is corrupt (posting statistics do not match).\n");
+            return 0;
+        }
+    }
+
+    free(doc_total);
+    free(doc_unique);
+
+    /* Only whitespace is allowed after the expected entries. */
+    int ch;
+
+    while ((ch = fgetc(f)) != EOF) {
+
+        if (ch != ' ' && ch != '\t' && ch != '\n' && ch != '\r') {
+
+            printf(" index.dat is corrupt (unexpected extra content).\n");
+            return 0;
+        }
+    }
+
+    if (ferror(f)) {
+        printf(" Error reading index.dat.\n");
+        return 0;
     }
 
     return 1;
@@ -1874,6 +1990,48 @@ static double time_search(int use_index, char terms[][MAX_WORD], int nterms,
     return 1000.0 * (double)(end - start) / CLOCKS_PER_SEC / runs;
 }
 
+
+/* Compare two sorted result lists.
+   Returns 1 if document IDs and scores match, 0 otherwise. */
+static int compare_results(const Result *indexed, int indexed_count,
+                           const Result *linear, int linear_count) {
+
+    if (indexed_count != linear_count) {
+        return 0;
+    }
+
+    for (int i = 0; i < indexed_count; i++) {
+
+        /* The same documents must appear in the same order. */
+        if (indexed[i].doc_id != linear[i].doc_id) {
+            return 0;
+        }
+
+        /* Compare scores with a small floating-point tolerance. */
+        double difference = indexed[i].score - linear[i].score;
+
+        if (difference < 0.0) {
+            difference = -difference;
+        }
+
+        double scale = indexed[i].score;
+
+        if (scale < 0.0) {
+            scale = -scale;
+        }
+
+        if (scale < 1.0) {
+            scale = 1.0;
+        }
+
+        if (difference > 0.000000001 * scale) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
 /* Compare indexed search with linear search and save the result to benchmark.csv */
 static void benchmark(void) {
 
@@ -1923,26 +2081,44 @@ static void benchmark(void) {
     }
 
     // Both methods must find the same documents
-    if (matches_indexed != matches_linear) {
-        printf("  WARNING: match counts differ - check for a bug!\n");
-    }
+    /* Run both searches once more to compare their actual results.
+   These extra searches are not included in the benchmark timings. */
+          int check_indexed_count = 0;
+          int check_linear_count = 0;
 
-    FILE *f = fopen("benchmark.csv", "a");     // "a" = add to the end of the file
+          Result *indexed_results = search_index(terms, nterms, &check_indexed_count);
 
-    if (f == NULL) {
-        return;
-    }
+          Result *linear_results = search_linear(terms, nterms, &check_linear_count);
 
-    if (file_is_empty(f)) {
-        fprintf(f, "query,terms,docs,runs,indexed_ms,linear_ms,matches_indexed,matches_linear\n");
-    }
+          if (compare_results(indexed_results, check_indexed_count, linear_results, check_linear_count)) {
 
-    write_csv_field(f, query);
-    fprintf(f, ",%d,%d,%d,%.6f,%.6f,%d,%d\n", nterms, collection.count, runs, indexed_ms, linear_ms, matches_indexed, matches_linear);
+                    printf("  Verification     : PASS - document IDs and scores match.\n");
+          }
+          else {
 
-    fclose(f);
+                    printf("  Verification     : WARNING - search results differ!\n");\
+          }
 
-    printf("  Result appended to benchmark.csv\n");
+          free(indexed_results);
+          free(linear_results);
+
+
+          FILE *f = fopen("benchmark.csv", "a");     // "a" = add to the end of the file
+
+          if (f == NULL) {
+                    return;
+          }
+
+          if (file_is_empty(f)) {
+                    fprintf(f, "query,terms,docs,runs,indexed_ms,linear_ms,matches_indexed,matches_linear\n");
+          }
+
+          write_csv_field(f, query);
+          fprintf(f, ",%d,%d,%d,%.6f,%.6f,%d,%d\n", nterms, collection.count, runs, indexed_ms, linear_ms, matches_indexed, matches_linear);
+
+          fclose(f);
+
+          printf("  Result appended to benchmark.csv\n");
 }
 
 /* ---- Retrieval quality: Precision@K, Recall@K, MRR ----
@@ -2340,9 +2516,10 @@ static void evaluate_quality(void) {
         char *end;
         long qid = strtol(line, &end, 10);
 
-        if (end == line) {
-            totals.malformed++;
-            continue;
+        if (end == line || (*end != ' ' && *end != '\t' && *end != ',' && *end != '\0')) {
+
+         totals.malformed++;
+         continue;
         }
 
         while (*end == ' ' || *end == '\t' || *end == ',') {
