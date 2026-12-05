@@ -877,7 +877,7 @@ static int index_document(Document *doc, long *raw_words, size_t *word_bytes) {
 static void build_index(void) {
 
     if (collection.count == 0) {
-        printf(" Load a collection first.\n");
+        printf("Load a collection first.\n");
         return;
     }
 
@@ -1404,7 +1404,7 @@ static void write_stats(FILE *out, int all_docs) {
 static void show_statistics(void) {
 
     if (collection.count == 0) {
-        printf(" Load a collection first.\n");
+        printf("Load a collection first.\n");
         return;
     }
 
@@ -1415,7 +1415,7 @@ static void show_statistics(void) {
 static void save_report(void) {
 
     if (collection.count == 0) {
-        printf(" Load a collection first.\n");
+        printf("Load a collection first.\n");
         return;
     }
 
@@ -1697,6 +1697,7 @@ static int read_index_body(FILE *f, int ndocs) {
     char line[LINE_LEN];
     long nterms = 0;
     long actual_terms = 0;
+    char extra;
 
     if (!read_document_table(f, ndocs)) {
         return 0;
@@ -1760,15 +1761,6 @@ static int read_index_body(FILE *f, int ndocs) {
                     free(doc_unique);
                     printf(" index.dat is corrupt (invalid posting).\n");
                     return 0;
-                }
-
-                if (doc_total[p->doc_id] > LONG_MAX - p->freq) {
-
-                          free(doc_total);
-                          free(doc_unique);
-
-                          printf(" index.dat is corrupt (posting frequency overflow).\n");
-                          return 0;
                 }
 
                       doc_total[p->doc_id] += p->freq;
@@ -1901,7 +1893,7 @@ static void load_index(void) {
 static void view_document(void) {
 
     if (collection.count == 0) {
-        printf(" Load a collection first.\n");
+        printf("Load a collection first.\n");
         return;
     }
 
@@ -2096,7 +2088,7 @@ static void benchmark(void) {
           }
           else {
 
-                    printf("  Verification     : WARNING - search results differ!\n");\
+                    printf("  Verification     : WARNING - search results differ!\n");
           }
 
           free(indexed_results);
@@ -2445,7 +2437,7 @@ static int is_blank_line(const char *line) {
 static void evaluate_quality(void) {
 
     if (!index_built || collection.count == 0) {
-        printf(" Build or load the index first.\n");
+        printf("Build or load the index first.\n");
         return;
     }
 
