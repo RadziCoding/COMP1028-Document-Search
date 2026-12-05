@@ -118,11 +118,17 @@ static const char *STOPWORDS[] = {"a", "an", "the", "and", "or",
 /* ---------------------------------------------------------
         SECTION 1: Function Prototype / Helper Methods
    --------------------------------------------------------- */
+static void free_index(void);
+static void clear_last_results(void);
+static double term_score(int term_freq, int doc_freq);
+static void build_index(void);
+static void change_results(void);
+static void change_scoring_mode(void);
+static void change_stopwords(void);
 
 /* ----------------------------------------------
         SECTION 2: Tokenizer & File Helpers
    ---------------------------------------------- */
-
 /* Read a line of input safely and remove the newline */
 static int read_line(const char *prompt, char *buf, size_t size) {
 
@@ -509,6 +515,45 @@ static int add_occurrence (Term *term, int doc_id) {
 /* ---------------------------------------
         SECTION 4: Memory & Cleanup
    --------------------------------------- */
+// Frees every Term and Posting of the given index and resets it to empty.
+// Safe to call repeatedly (a second call finds nothing to free).
+static void free_index_struct(Index *ix) {
+
+    for (int b = 0; b < HASH_SIZE; b++) {
+
+        Term *t = ix->buckets[b];
+
+        while (t != NULL) {
+
+            Term *next_t = t->next;
+            Posting *p = t->head;
+
+            while (p != NULL) {
+                Posting *next_p = p->next;
+                free(p);
+                p = next_p;
+            }
+
+            free(t->word);
+            free(t);
+
+            t = next_t;
+        }
+
+        ix->buckets[b] = NULL;
+    }
+
+    ix->unique_terms = 0;
+    ix->total_postings = 0;
+    ix->total_terms = 0;
+}
+
+// Frees the global index and marks it as not built
+static void free_index(void) {
+    free_index_struct(&g_index);
+    index_built = 0;
+}
+
 // Releases the memory used to store the loaded documents and
 // resets the document collection state
 static void free_collection (void) {
@@ -597,21 +642,22 @@ static int cmp_docs_by_name(const void *a, const void *b) {
         // If the characters are not both numbers
         else {
 
-            // Compare the characters directly
-            if (*s < *t) {
+            unsigned char cs = (unsigned char)*s;
+            unsigned char ct = (unsigned char)*t;
+
+            if (cs < ct) {
                 return -1;
             }
 
-            if (*s > *t) {
+            if (cs > ct) {
                 return 1;
             }
 
-            // Move to the next characters
             s++;
             t++;
         }
     }
-
+          
     // If one filename is shorter, it comes first
     if (*s == '\0' && *t != '\0') {
         return -1;
@@ -663,7 +709,7 @@ static void load_collection(void) {
     if (d == NULL) {
         printf(" Cannot open folder '%s'.\n", folder);
 
-        if (collection.count > 0) {
+        if (collect.count > 0) {
             printf(" Previous collection kept.\n");
         }
 
@@ -751,7 +797,7 @@ static void load_collection(void) {
 
         printf(" No .txt files found in '%s'.\n", folder);
 
-        if (collection.count > 0) {
+        if (collect.count > 0) {
             printf(" Previous collection kept.\n");
         }
 
@@ -772,11 +818,11 @@ static void load_collection(void) {
     free_collection();
     clear_last_results();
 
-    collection.docs = docs;
-    collection.count = count;
-    collection.capacity = capacity;
+    collect.docs = docs;
+    collect.count = count;
+    collect.capacity = capacity;
 
-    snprintf(collection.folder, sizeof collection.folder, "%s", folder);
+    snprintf(collect.folder, sizeof collect.folder, "%s", folder);
 
     // Display loading results
     printf(" Found %d .txt document(s) in '%s'.\n", count, folder);
@@ -799,7 +845,7 @@ static void load_collection(void) {
 static void build_index(void) {
 
     // Check whether a collection has been loaded
-    if (collection.count == 0) {
+    if (collect.count == 0) {
         printf(" Load a collection first.\n");
         return;
     }
@@ -817,9 +863,9 @@ static void build_index(void) {
     size_t word_bytes = 0;
 
     // Process each document
-    for (int i = 0; i < collection.count; i++) {
+    for (int i = 0; i < collect.count; i++) {
 
-        Document *doc = &collection.docs[i];
+        Document *doc = &collect.docs[i];
 
         doc->total_terms = 0;
         doc->unique_terms = 0;
@@ -895,8 +941,7 @@ static void build_index(void) {
         // Check whether the document contains any indexable words
         if (doc->total_terms == 0) {
 
-            printf(" Warning: '%s' is empty (no indexable terms).\n",
-                   doc->filename);
+            printf(" Warning: '%s' is empty (no indexable terms).\n",doc->filename);
 
             empty++;
         }
@@ -909,17 +954,12 @@ static void build_index(void) {
     double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
 
     // Calculate approximate memory usage
-    double mem_kb =
-        ((double)sizeof index.buckets
-        + (double)index.unique_terms * sizeof(Term)
-        + (double)word_bytes
-        + (double)index.total_postings * sizeof(Posting)) / 1024.0;
+    double mem_kb = ((double)sizeof index.buckets + (double)index.unique_terms * sizeof(Term) + (double)word_bytes + (double)index.total_postings * sizeof(Posting)) / 1024.0;
 
     // Display index statistics
     printf(" Index built in %.4f s\n", secs);
 
-    printf("  Documents    : %d (%d skipped, %d empty)\n",
-           collection.count, skipped, empty);
+    printf("  Documents    : %d (%d skipped, %d empty)\n", collect.count, skipped, empty);
 
     printf("  Total terms  : %ld\n", index.total_terms);
     printf("  Unique terms : %ld\n", index.unique_terms);
@@ -927,7 +967,7 @@ static void build_index(void) {
     printf("  Memory used  : %.2f KB\n", mem_kb);
 
     // Validate the collection
-    validate_collection(collection.count, raw_words);
+    validate_collection(collect.count, raw_words);
 }
 
 /* ----------------------------------------------
@@ -1301,13 +1341,14 @@ static void do_search (void) {
 static void write_stats(FILE *out, int all_docs) {
 
     fprintf(out, "=== Collection statistics ===\n");
-    fprintf(out, "Folder: %s\n", collection.folder);
-    fprintf(out, "Documents: %d\n", collection.count);
+    fprintf(out, "Folder: %s\n", collect.folder);
+    fprintf(out, "Documents: %d\n", collect.count);
 
     // Display whether stopwords are removed or kept
     if (use_stopwords) {
         fprintf(out, "Stopwords: removed\n");
-    } else {
+    } 
+    else {
         fprintf(out, "Stopwords: kept\n");
     }
 
@@ -1321,8 +1362,7 @@ static void write_stats(FILE *out, int all_docs) {
         // Calculate average postings per term
         if (index.unique_terms > 0) {
 
-            double average = (double)index.total_postings /
-                             (double)index.unique_terms;
+            double average = (double)index.total_postings / (double)index.unique_terms;
 
             fprintf(out, "Average postings per term: %.2f\n", average);
         }
@@ -1333,18 +1373,19 @@ static void write_stats(FILE *out, int all_docs) {
     }
 
     // Display document information
-    fprintf(out, "\n%-5s %-30s %-12s %s\n",
-            "ID", "File", "Total terms", "Unique terms");
-
-    int lim;
+    fprintf(out, "\n%-5s %-30s %-12s %s\n", "ID", "File", "Total terms", "Unique terms");
 
     // Decide how many documents to display
+    int lim;
+          
     if (all_docs) {
-        lim = collection.count;
-    } else {
-        if (collection.count < 20) {
-            lim = collection.count;
-        } else {
+        lim = collect.count;
+    } 
+    else {
+        if (collect.count < 20) {
+            lim = collect.count;
+        } 
+        else {
             lim = 20;
         }
     }
@@ -1353,21 +1394,21 @@ static void write_stats(FILE *out, int all_docs) {
     for (int i = 0; i < lim; i++) {
 
         fprintf(out, "%-5d %-30.30s %-12ld %ld\n",
-                collection.docs[i].id,
-                collection.docs[i].filename,
-                collection.docs[i].total_terms,
-                collection.docs[i].unique_terms);
+                collect.docs[i].id,
+                collect.docs[i].filename,
+                collect.docs[i].total_terms,
+                collect.docs[i].unique_terms);
     }
 
     // Inform the user if some documents are not displayed
-    if (lim < collection.count) {
+    if (lim < collect.count) {
 
         fprintf(out, "...(%d more; full list is in the saved report)\n",
-                collection.count - lim);
+                collect.count - lim);
     }
 
     // Analyse the collection after the index has been built
-    if (index_built && collection.count > 0) {
+    if (index_built && collect.count > 0) {
 
         fprintf(out, "\n=== Collection analysis ===\n");
 
@@ -1377,14 +1418,14 @@ static void write_stats(FILE *out, int all_docs) {
         int largest_doc = 0;
 
         // Calculate total terms and find the largest document
-        for (int i = 0; i < collection.count; i++) {
+        for (int i = 0; i < collect.count; i++) {
 
-            total_doc_terms += collection.docs[i].total_terms;
-            total_doc_unique += collection.docs[i].unique_terms;
+            total_doc_terms += collect.docs[i].total_terms;
+            total_doc_unique += collect.docs[i].unique_terms;
 
             // Check whether this document is larger
-            if (collection.docs[i].total_terms >
-                collection.docs[largest_doc].total_terms) {
+            if (collect.docs[i].total_terms >
+                collect.docs[largest_doc].total_terms) {
 
                 largest_doc = i;
             }
@@ -1399,18 +1440,18 @@ static void write_stats(FILE *out, int all_docs) {
         else {
 
             fprintf(out, "Largest document: %s (%ld terms)\n",
-                    collection.docs[largest_doc].filename,
-                    collection.docs[largest_doc].total_terms);
+                    collect.docs[largest_doc].filename,
+                    collect.docs[largest_doc].total_terms);
         }
 
         // Calculate average terms per document
-        double average_terms = (double)total_doc_terms / collection.count;
+        double average_terms = (double)total_doc_terms / collect.count;
 
         fprintf(out, "Average terms per document: %.2f\n",
                 average_terms);
 
         // Calculate average unique terms per document
-        double average_unique = (double)total_doc_unique / collection.count;
+        double average_unique = (double)total_doc_unique / collect.count;
 
         fprintf(out, "Average unique terms per document: %.2f\n",
                 average_unique);
@@ -1431,7 +1472,7 @@ static void write_stats(FILE *out, int all_docs) {
 static void show_statistics(void) {
 
     // Check whether a collection has been loaded
-    if (collection.count == 0) {
+    if (collect.count == 0) {
 
         printf(" Load a collection first.\n");
         return;
@@ -1446,7 +1487,7 @@ static void show_statistics(void) {
 static void save_report(void) {
 
     // Check whether a collection has been loaded
-    if (collection.count == 0) {
+    if (collect.count == 0) {
 
         printf(" Load a collection first.\n");
         return;
@@ -1469,6 +1510,7 @@ static void save_report(void) {
     fprintf(f, "Generated: %s\n", ctime(&now));
 
     // Write all collection statistics
+    fprintf(f, "\n");
     write_stats(f, 1);
 
     // Write the last search information
@@ -1491,8 +1533,7 @@ static void save_report(void) {
         }
 
         // Write the search results
-        print_results(f, last_terms, last_nterms,
-                      last_results, last_count, max_search_results);
+        print_results(f, last_terms, last_nterms, last_results, last_count, max_search_results);
     }
 
     // Check whether any writing errors occurred
@@ -1546,26 +1587,26 @@ static void save_index(void) {
     // Save the index header and collection information
     fprintf(f, "COMP1028IDX 1\n");
     fprintf(f, "STOPWORDS %d\n", use_stopwords);
-    fprintf(f, "DOCS %d\n", collection.count);
+    fprintf(f, "DOCS %d\n", collect.count);
 
     // Save information about each document
-    for (int i = 0; i < collection.count; i++) {
+    for (int i = 0; i < collect.count; i++) {
 
         fprintf(f, "%d\t%ld\t%ld\t%s\t%s\n",
-                collection.docs[i].id,
-                collection.docs[i].total_terms,
-                collection.docs[i].unique_terms,
-                collection.docs[i].filename,
-                collection.docs[i].path);
+                collect.docs[i].id,
+                collect.docs[i].total_terms,
+                collect.docs[i].unique_terms,
+                collect.docs[i].filename,
+                collect.docs[i].path);
     }
 
     // Save the number of unique terms
-    fprintf(f, "TERMS %ld\n", index.unique_terms);
+    fprintf(f, "TERMS %ld\n", g_index.unique_terms);
 
     // Save every term in the index
     for (int b = 0; b < HASH_SIZE; b++) {
 
-        Term *t = index.buckets[b];
+        Term *t = g_index.buckets[b];
 
         while (t != NULL) {
 
@@ -1611,10 +1652,42 @@ static void save_index(void) {
 /* ----------------------------------------------
         SECTION 8: Loading Persistent Index
    ---------------------------------------------- */
+/* Copy of the current state, kept so a failed load can be undone */
+typedef struct {
+    Collection collect;
+    Index *index;         // heap copy: Index is too big (about 400 KB) for the stack
+    int stopwords;
+    int built;
+} SavedState;
 
-/* Load the previously saved index from index.dat */
+/* Undo a failed load: discard the partly loaded data and restore the old state */
+static void rollback_load(FILE *f, const char *msg, SavedState *s) {
+
+    printf(" %s Current collection and index left unchanged.\n", msg);
+
+    fclose(f);
+
+    // Discard whatever was loaded so far
+    free_index_struct(&g_index);
+    free(collection.docs);
+
+    // Put the old state back
+    collection = s->collect;
+    memcpy(&g_index, s->idx, sizeof g_index);
+    use_stopwords = s->stopwords;
+    index_built = s->built;
+
+    free(s->index);
+    s->index = NULL;
+}
+
+/* Load the previously saved index from index.dat
+   The file is parsed into fresh structures; the current collection and
+   index are only replaced if the whole file is valid. */
 static void load_index(void) {
 
+    const char *bad_format = " index.dat is corrupt or has an unknown format.\n";
+          
     // Open the index file
     FILE *f = fopen("index.dat", "r");
 
@@ -1629,56 +1702,51 @@ static void load_index(void) {
     int sw;
     int ndocs;
 
-    // Read and check the file version
-    if (fgets(line, sizeof line, f) == NULL) {
-        printf(" index.dat is corrupt or has an unknown format.\n");
+    // Read the file version
+    if (fgets(line, sizeof line, f) == NULL || sscanf(line, "COMP1028IDX %d", &version) != 1 || version != 1) {
+
+        printf("%s", bad_format);
         fclose(f);
         return;
     }
 
-    if (sscanf(line, "COMP1028IDX %d", &version) != 1) {
-        printf(" index.dat is corrupt or has an unknown format.\n");
+    // Read the stopword setting
+    if (fgets(line, sizeof line, f) == NULL || sscanf(line, "STOPWORDS %d", &sw) != 1 || (sw != 0 && sw != 1)) {
+
+        printf("%s", bad_format);
         fclose(f);
         return;
     }
 
-    if (version != 1) {
-        printf(" index.dat is corrupt or has an unknown format.\n");
+    // Read the number of documents
+    if (fgets(line, sizeof line, f) == NULL || sscanf(line, "DOCS %d", &ndocs) != 1 || ndocs < 0) {
+
+        printf("%s", bad_format);
         fclose(f);
         return;
     }
 
-    // Read and check the stopword setting
-    if (fgets(line, sizeof line, f) == NULL) {
-        printf(" index.dat is corrupt or has an unknown format.\n");
+    // Save the current data in case loading fails
+    SavedState saved;
+
+    saved.idx = malloc(sizeof *saved.idx);
+
+    if (saved.idx == NULL) {
+        printf(" Out of memory.\n");
         fclose(f);
         return;
     }
 
-    if (sscanf(line, "STOPWORDS %d", &sw) != 1) {
-        printf(" index.dat is corrupt or has an unknown format.\n");
-        fclose(f);
-        return;
-    }
+    saved.coll = collection;
+    memcpy(saved.idx, &g_index, sizeof g_index);
+    saved.stopwords = use_stopwords;
+    saved.built = index_built;
 
-    // Read and check the number of documents
-    if (fgets(line, sizeof line, f) == NULL) {
-        printf(" index.dat is corrupt or has an unknown format.\n");
-        fclose(f);
-        return;
-    }
+    // Clear the current data before loading the new index
+    memset(&collection, 0, sizeof collection);
+    memset(&g_index, 0, sizeof g_index);
 
-    if (sscanf(line, "DOCS %d", &ndocs) != 1 || ndocs < 0) {
-        printf(" index.dat is corrupt or has an unknown format.\n");
-        fclose(f);
-        return;
-    }
-
-    // Clear the previous index and collection
-    free_index();
-    free_collection();
-    clear_last_results();
-
+    index_built = 0;
     use_stopwords = sw;
 
     // Allocate memory for the documents
@@ -1691,12 +1759,11 @@ static void load_index(void) {
     collection.docs = calloc((size_t)array_size, sizeof(Document));
 
     if (collection.docs == NULL) {
-        printf(" Out of memory.\n");
-        fclose(f);
+        rollback_load(f, "Out of memory.", &saved);
         return;
     }
 
-    collection.capacity = ndocs;
+    collection.capacity = array_size;
 
     // Read the document information
     for (int i = 0; i < ndocs; i++) {
@@ -1704,33 +1771,24 @@ static void load_index(void) {
         Document *d = &collection.docs[i];
 
         if (fgets(line, sizeof line, f) == NULL) {
-            printf(" index.dat is corrupt (document table).\n");
-            free_collection();
-            fclose(f);
+            rollback_load(f, "index.dat is corrupt (document table).", &saved);
             return;
         }
 
-        int result = sscanf(line, "%d\t%ld\t%ld\t%255[^\t]\t%1023[^\n]",
-                            &d->id, &d->total_terms, &d->unique_terms,
-                            d->filename, d->path);
+        if (sscanf(line, "%d\t%ld\t%ld\t%255[^\t]\t%1023[^\n]", &d->id, &d->total_terms, &d->unique_terms, d->filename, d->path) != 5) {
 
-        if (result != 5) {
-            printf(" index.dat is corrupt (document table).\n");
-            free_collection();
-            fclose(f);
+            rollback_load(f, "index.dat is corrupt (document table).", &saved);
             return;
         }
 
-        // Check whether the document ID is correct
+        // Check that the document ID is correct
         if (d->id != i) {
-            printf(" index.dat is corrupt (document table).\n");
-            free_collection();
-            fclose(f);
+            rollback_load(f, "index.dat is corrupt (document table).", &saved);
             return;
         }
 
         collection.count++;
-        index.total_terms += d->total_terms;
+        g_index.total_terms += d->total_terms;
     }
 
     // Get the folder name from the first document's path
@@ -1740,7 +1798,6 @@ static void load_index(void) {
 
         snprintf(tmp, sizeof tmp, "%s", collection.docs[0].path);
 
-        // Find the last slash in the path
         char *slash = strrchr(tmp, '/');
 
         if (slash != NULL) {
@@ -1751,84 +1808,71 @@ static void load_index(void) {
     }
 
     // Read the number of unique terms
-    long nterms;
+    long nterms = 0;
 
-    if (fgets(line, sizeof line, f) == NULL) {
-        printf(" index.dat is corrupt (term header).\n");
-        free_collection();
-        fclose(f);
-        return;
-    }
+    if (fgets(line, sizeof line, f) == NULL ||
+        sscanf(line, "TERMS %ld", &nterms) != 1 ||
+        nterms < 0) {
 
-    if (sscanf(line, "TERMS %ld", &nterms) != 1 || nterms < 0) {
-        printf(" index.dat is corrupt (term header).\n");
-        free_collection();
-        fclose(f);
+        rollback_load(f, "index.dat is corrupt (term header).", &saved);
         return;
     }
 
     char word[MAX_WORD];
 
-    // Read each term and its posting list
+    // Read each term
     for (long i = 0; i < nterms; i++) {
 
-        int df;
+        int df = 0;
 
-        // Read the word and its document frequency
-        if (fscanf(f, "%127s %d", word, &df) != 2 || df < 0) {
-            printf(" index.dat is corrupt (term entry).\n");
-            free_index();
-            free_collection();
-            fclose(f);
+        if (fscanf(f, "%127s %d", word, &df) != 2 ||
+            df < 1 || df > ndocs) {
+
+            rollback_load(f, "index.dat is corrupt (term entry).", &saved);
             return;
         }
 
-        // Find the term or create a new one
-        Term *t = find_or_create_term(word, NULL);
+        // Add the term to the index
+        int created = 0;
+        Term *t = find_or_create_term(word, &created);
 
         if (t == NULL) {
-            printf(" Out of memory.\n");
-            free_index();
-            free_collection();
-            fclose(f);
+            rollback_load(f, "Out of memory.", &saved);
             return;
         }
 
-        // Read each posting for this term
+        // Check for duplicate terms
+        if (created == 0) {
+            rollback_load(f, "index.dat is corrupt (duplicate term).", &saved);
+            return;
+        }
+
+        int prev_doc = -1;
+
+        // Read the postings for this term
         for (int j = 0; j < df; j++) {
 
-            int doc;
-            int fr;
+            int doc = 0;
+            int fr = 0;
 
-            if (fscanf(f, " %d:%d", &doc, &fr) != 2) {
-                printf(" index.dat is corrupt (posting).\n");
-                free_index();
-                free_collection();
-                fclose(f);
+            if (fscanf(f, " %d:%d", &doc, &fr) != 2 ||
+                doc < 0 || doc >= ndocs ||
+                doc <= prev_doc || fr < 1) {
+
+                rollback_load(f, "index.dat is corrupt (posting).", &saved);
                 return;
             }
 
-            // Check whether the document ID is valid
-            if (doc < 0 || doc >= ndocs) {
-                printf(" index.dat is corrupt (posting).\n");
-                free_index();
-                free_collection();
-                fclose(f);
-                return;
-            }
+            prev_doc = doc;
 
-            // Allocate memory for a new posting
+            // Create a new posting
             Posting *p = malloc(sizeof *p);
 
             if (p == NULL) {
-                printf(" Out of memory.\n");
-                free_index();
-                free_collection();
-                fclose(f);
+                rollback_load(f, "Out of memory.", &saved);
                 return;
             }
 
-            // Store the posting information
             p->doc_id = doc;
             p->freq = fr;
             p->next = NULL;
@@ -1836,53 +1880,53 @@ static void load_index(void) {
             // Add the posting to the linked list
             if (t->tail == NULL) {
                 t->head = p;
-            }
-
-            else {
+            } else {
                 t->tail->next = p;
             }
 
             t->tail = p;
 
             t->doc_freq++;
-            index.total_postings++;
+            g_index.total_postings++;
         }
     }
 
     // Close the file after loading
     fclose(f);
 
-    // Mark the index as successfully loaded
+    // Loading succeeded, so free the old data
+    free_index_struct(saved.idx);
+    free(saved.idx);
+    free(saved.coll.docs);
+
+    clear_last_results();
+
     index_built = 1;
 
-    // Display loading results
-    printf(" Loaded index: %d docs, %ld unique terms, %ld postings.\n",
-           collection.count, index.unique_terms, index.total_postings);
+    // Display the loading results
+    printf(" Loaded index: %d docs, %ld unique terms, %ld postings.\n", collection.count, g_index.unique_terms, g_index.total_postings);
 }
-
 
 /* -------------------------------------------------
         SECTION 9: View Document & Benchmarking
    ------------------------------------------------- */
-
 /* Display the contents of a selected document */
 static void view_document(void) {
 
     // Check whether a collection has been loaded
-    if (collection.count == 0) {
+    if (collect.count == 0) {
         printf(" Load a collection first.\n");
         return;
     }
 
     // Ask the user to enter a document ID
-    int id = read_int("Enter document ID: ", 0, collection.count - 1, -1);
+    int id = read_int("Enter document ID: ", 0, collect.count - 1, -1);
 
     if (id < 0) {
         return;
     }
 
-    // Get the selected document
-    Document *d = &collection.docs[id];
+    Document *d = &collect.docs[id];
 
     // Read the document contents
     long len = 0;
@@ -1896,13 +1940,8 @@ static void view_document(void) {
 
     // Display document information
     printf("--- %s (ID %d, %ld bytes, %ld terms, %ld unique) ---\n",
-           d->filename,
-           d->id,
-           len,
-           d->total_terms,
-           d->unique_terms);
+           d->filename, d->id, len, d->total_terms, d->unique_terms);
 
-    // Check whether the document is empty
     if (len == 0) {
 
         printf("(empty document)\n");
@@ -1913,7 +1952,6 @@ static void view_document(void) {
         // Display up to 1500 characters
         printf("%.1500s", text);
 
-        // Show a message if the document is too long
         if (len > 1500) {
             printf("\n... [truncated]");
         }
@@ -1921,8 +1959,34 @@ static void view_document(void) {
         printf("\n");
     }
 
-    // Free the allocated memory
     free(text);
+}
+
+
+/* Write a string as a CSV field: wrapped in quotes, inner quotes doubled */
+static void write_csv_field(FILE *f, const char *s) {
+
+    fputc('"', f);
+
+    for (; *s != '\0'; s++) {
+
+        if (*s == '"') {
+            fputc('"', f);
+        }
+
+        fputc(*s, f);
+    }
+
+    fputc('"', f);
+}
+
+
+/* Returns 1 if the (append-mode) file is empty, so a CSV header should be written */
+static int file_is_empty(FILE *f) {
+
+    fseek(f, 0, SEEK_END);
+
+    return ftell(f) == 0;
 }
 
 
@@ -1953,8 +2017,7 @@ static void benchmark(void) {
     }
 
     // Ask how many times the benchmark should run
-    int runs = read_int("Number of repetitions (1-1000): ",
-                        1, 1000, 10);
+    int runs = read_int("Number of repetitions (1-1000): ", 1, 1000, 10);
 
     // Temporarily use term-frequency scoring for both searches
     int saved_mode = scoring_mode;
@@ -1968,55 +2031,40 @@ static void benchmark(void) {
     clock_t t0 = clock();
 
     for (int i = 0; i < runs; i++) {
-
         Result *r = search_index(terms, n, &cnt_idx);
-
         free(r);
     }
 
     clock_t t1 = clock();
 
-    double t_idx = 1000.0 * (double)(t1 - t0) /
-                   CLOCKS_PER_SEC / runs;
+    double t_idx = 1000.0 * (double)(t1 - t0) / CLOCKS_PER_SEC / runs;
 
     // Measure the time taken by linear search
     t0 = clock();
 
     for (int i = 0; i < runs; i++) {
-
         Result *r = search_linear(terms, n, &cnt_lin);
-
         free(r);
     }
 
     t1 = clock();
 
-    double t_lin = 1000.0 * (double)(t1 - t0) /
-                   CLOCKS_PER_SEC / runs;
+    double t_lin = 1000.0 * (double)(t1 - t0) / CLOCKS_PER_SEC / runs;
 
     // Restore the original scoring method
     scoring_mode = saved_mode;
 
     // Display benchmark results
     printf(" Query '%s' (%d term(s)), %d run(s), %d document(s)\n",
-           query, n, runs, collection.count);
+           query, n, runs, collect.count);
 
-    printf("  Indexed search : %.4f ms/query (%d matches)\n",
-           t_idx, cnt_idx);
-
-    printf("  Linear scan    : %.4f ms/query (%d matches)\n",
-           t_lin, cnt_lin);
+    printf("  Indexed search : %.4f ms/query (%d matches)\n", t_idx, cnt_idx);
+    printf("  Linear scan    : %.4f ms/query (%d matches)\n", t_lin, cnt_lin);
 
     // Calculate the speed-up
     if (t_idx > 0.0) {
-
-        double speed_up = t_lin / t_idx;
-
-        printf("  Speed-up       : %.1fx\n", speed_up);
-    }
-
-    else {
-
+        printf("  Speed-up       : %.1fx\n", t_lin / t_idx);
+    } else {
         printf("  Indexed search too fast to measure; increase repetitions.\n");
     }
 
@@ -2030,38 +2078,433 @@ static void benchmark(void) {
 
     if (f != NULL) {
 
-        // Move to the end of the file
-        fseek(f, 0, SEEK_END);
-
-        // Check whether the file is empty
-        if (ftell(f) == 0) {
-
-            // Write the CSV header
+        if (file_is_empty(f)) {
             fprintf(f, "query,terms,docs,runs,indexed_ms,linear_ms,matches_indexed,matches_linear\n");
         }
 
-        // Save the benchmark results
-        fprintf(f, "\"%s\",%d,%d,%d,%.6f,%.6f,%d,%d\n",
-                query,
-                n,
-                collection.count,
-                runs,
-                t_idx,
-                t_lin,
-                cnt_idx,
-                cnt_lin);
+        write_csv_field(f, query);
 
-        // Close the CSV file
+        fprintf(f, ",%d,%d,%d,%.6f,%.6f,%d,%d\n",
+                n, collect.count, runs, t_idx, t_lin, cnt_idx, cnt_lin);
+
         fclose(f);
 
         printf("  Result appended to benchmark.csv\n");
     }
 }
 
+/* ---- Retrieval-quality evaluation (Precision@K, Recall@K, MRR) ----
+
+   Queries file : one query per line:  <query_id> <query text>
+   Qrels file   : one judgment per line, separated by spaces, tabs or commas:
+                    <query_id> <doc_name>               (judged relevant)
+                    <query_id> <doc_name> <relevance>   (relevant if > 0)
+                    <query_id> <iter> <doc_name> <relevance>   (TREC style)
+                  <doc_name> must equal a collection file name, with or
+                  without the ".txt" extension. Lines whose first field is
+                  not a number (e.g. a header row) are ignored.
+*/
+typedef struct {
+    int qid;
+    int doc_id;
+} Qrel;
+
+/* Read one line from any file; strips the newline / CR and discards overflow */
+static int fget_line(FILE *f, char *buf, size_t size) {
+
+    if (fgets(buf, (int)size, f) == NULL) {
+        return 0;
+    }
+
+    size_t n = strlen(buf);
+
+    if (n > 0 && buf[n - 1] == '\n') {
+        buf[n - 1] = '\0';
+    } else {
+        int c;
+
+        while ((c = fgetc(f)) != '\n' && c != EOF) {
+            // Discard the rest of an over-long line
+        }
+    }
+
+    n = strlen(buf);
+
+    if (n > 0 && buf[n - 1] == '\r') {
+        buf[n - 1] = '\0';
+    }
+
+    return 1;
+}
+
+/* Find a document by file name (with or without .txt). Returns its ID or -1 */
+static int find_doc_by_name(const char *name) {
+
+    size_t name_len = strlen(name);
+
+    for (int i = 0; i < collect.count; i++) {
+
+        const char *fn = collect.docs[i].filename;
+        size_t fl = strlen(fn);
+
+        if (strcmp(fn, name) == 0) {
+            return i;
+        }
+
+        if (fl > 4 && name_len == fl - 4 && strncmp(fn, name, name_len) == 0) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+/* Load relevance judgments. Returns 1 on success (even if empty), 0 on failure */
+static int load_qrels(const char *path, Qrel **out, int *out_count, int *unmatched) {
+
+    FILE *f = fopen(path, "r");
+
+    if (f == NULL) {
+        return 0;
+    }
+
+    Qrel *arr = NULL;
+    int n = 0;
+    int cap = 0;
+
+    *unmatched = 0;
+
+    char line[LINE_LEN];
+
+    while (fget_line(f, line, sizeof line)) {
+
+        // Treat commas and tabs as spaces, then split into up to 4 fields
+        for (char *c = line; *c != '\0'; c++) {
+            if (*c == ',' || *c == '\t') {
+                *c = ' ';
+            }
+        }
+
+        char *tok[4];
+        int nt = 0;
+
+        char *t = strtok(line, " ");
+
+        while (t != NULL && nt < 4) {
+            tok[nt++] = t;
+            t = strtok(NULL, " ");
+        }
+
+        if (nt < 2) {
+            continue;
+        }
+
+        char *end;
+        long qid = strtol(tok[0], &end, 10);
+
+        if (end == tok[0] || *end != '\0') {
+            continue;   // header row or malformed line
+        }
+
+        const char *docname;
+        int rel = 1;
+
+        if (nt >= 4) {
+            docname = tok[2];
+            rel = (int)strtol(tok[3], NULL, 10);
+        } else if (nt == 3) {
+            docname = tok[1];
+            rel = (int)strtol(tok[2], NULL, 10);
+        } else {
+            docname = tok[1];
+        }
+
+        if (rel <= 0) {
+            continue;   // judged not relevant
+        }
+
+        int did = find_doc_by_name(docname);
+
+        if (did < 0) {
+            (*unmatched)++;
+            continue;
+        }
+
+        if (n >= cap) {
+
+            int newcap = (cap == 0) ? 256 : cap * 2;
+
+            Qrel *na = realloc(arr, (size_t)newcap * sizeof *na);
+
+            if (na == NULL) {
+                free(arr);
+                fclose(f);
+                return 0;
+            }
+
+            arr = na;
+            cap = newcap;
+        }
+
+        arr[n].qid = (int)qid;
+        arr[n].doc_id = did;
+        n++;
+    }
+
+    fclose(f);
+
+    *out = arr;
+    *out_count = n;
+
+    return 1;
+}
+
+/* Run a query set against the index and report Precision@K, Recall@K and MRR,
+   plus latency and throughput. Uses whichever scoring mode is currently selected. */
+static void evaluate_quality(void) {
+
+    if (!index_built || collect.count == 0) {
+        printf(" Build or load the index first.\n");
+        return;
+    }
+
+    char qpath[PATH_LEN];
+    char rpath[PATH_LEN];
+
+    if (!read_line("Queries file (<query_id> <text> per line): ", qpath, sizeof qpath) ||
+        !read_line("Qrels file (relevance judgments): ", rpath, sizeof rpath)) {
+        return;
+    }
+
+    int k = read_int("K for Precision@K / Recall@K (1-100): ", 1, 100, 10);
+
+    // Load the judgments
+    Qrel *qrels = NULL;
+    int nq = 0;
+    int unmatched = 0;
+
+    if (!load_qrels(rpath, &qrels, &nq, &unmatched)) {
+        printf(" Cannot read qrels file '%s'.\n", rpath);
+        return;
+    }
+
+    if (unmatched > 0) {
+        printf(" Note: %d judgment(s) ignored (document name not in the collection).\n",
+               unmatched);
+    }
+
+    if (nq == 0) {
+        printf(" No usable relevance judgments found.\n");
+        free(qrels);
+        return;
+    }
+
+    FILE *qf = fopen(qpath, "r");
+
+    if (qf == NULL) {
+        printf(" Cannot read queries file '%s'.\n", qpath);
+        free(qrels);
+        return;
+    }
+
+    char *rel_flag = malloc((size_t)collect.count);
+
+    if (rel_flag == NULL) {
+        printf(" Out of memory.\n");
+        fclose(qf);
+        free(qrels);
+        return;
+    }
+
+    FILE *pq = fopen("quality_queries.csv", "w");   // per-query evidence (overwritten each run)
+
+    if (pq != NULL) {
+        fprintf(pq, "query_id,terms,relevant_total,relevant_in_top_k,precision,recall,reciprocal_rank,latency_ms\n");
+    }
+
+    int evaluated = 0;
+    int skipped = 0;        // queries with no judged relevant document
+    int malformed = 0;
+    int oom = 0;
+
+    double sum_p = 0.0;
+    double sum_r = 0.0;
+    double sum_rr = 0.0;
+    double total_ms = 0.0;
+    double max_ms = 0.0;
+
+    char line[LINE_LEN];
+
+    while (fget_line(qf, line, sizeof line)) {
+
+        char *p = line;
+
+        while (*p == ' ' || *p == '\t') {
+            p++;
+        }
+
+        if (*p == '\0') {
+            continue;   // blank line
+        }
+
+        char *end;
+        long qid = strtol(p, &end, 10);
+
+        if (end == p) {
+            malformed++;
+            continue;
+        }
+
+        while (*end == ' ' || *end == '\t' || *end == ',') {
+            end++;
+        }
+
+        // Mark this query's relevant documents
+        memset(rel_flag, 0, (size_t)collect.count);
+
+        int total_rel = 0;
+
+        for (int i = 0; i < nq; i++) {
+            if (qrels[i].qid == (int)qid && !rel_flag[qrels[i].doc_id]) {
+                rel_flag[qrels[i].doc_id] = 1;
+                total_rel++;
+            }
+        }
+
+        if (total_rel == 0) {
+            skipped++;
+            continue;
+        }
+
+        // Run the query (a query with no usable terms scores zero)
+        char terms[MAX_QUERY_TERMS][MAX_WORD];
+
+        int nterms = parse_query(end, terms);
+        int cnt = 0;
+        Result *res = NULL;
+
+        clock_t t0 = clock();
+
+        if (nterms > 0) {
+            res = search_index(terms, nterms, &cnt);
+        }
+
+        clock_t t1 = clock();
+
+        if (cnt < 0) {
+            oom = 1;
+            break;
+        }
+
+        double ms = 1000.0 * (double)(t1 - t0) / CLOCKS_PER_SEC;
+
+        total_ms += ms;
+
+        if (ms > max_ms) {
+            max_ms = ms;
+        }
+
+        // Count relevant hits in the top K and find the first relevant rank
+        int hits = 0;
+        double rr = 0.0;
+
+        for (int i = 0; i < cnt; i++) {
+
+            if (i >= k && rr > 0.0) {
+                break;
+            }
+
+            if (rel_flag[res[i].doc_id]) {
+
+                if (rr == 0.0) {
+                    rr = 1.0 / (double)(i + 1);
+                }
+
+                if (i < k) {
+                    hits++;
+                }
+            }
+        }
+
+        free(res);
+
+        double prec = (double)hits / (double)k;
+        double rec = (double)hits / (double)total_rel;
+
+        sum_p += prec;
+        sum_r += rec;
+        sum_rr += rr;
+        evaluated++;
+
+        if (pq != NULL) {
+            fprintf(pq, "%ld,%d,%d,%d,%.6f,%.6f,%.6f,%.6f\n",
+                    qid, nterms, total_rel, hits, prec, rec, rr, ms);
+        }
+    }
+
+    fclose(qf);
+    free(rel_flag);
+    free(qrels);
+
+    if (pq != NULL) {
+        fclose(pq);
+    }
+
+    if (oom) {
+        printf(" Out of memory during evaluation.\n");
+        return;
+    }
+
+    if (evaluated == 0) {
+        printf(" No queries could be evaluated (%d without judgments, %d malformed).\n",
+               skipped, malformed);
+        return;
+    }
+
+    double mean_p = sum_p / evaluated;
+    double mean_r = sum_r / evaluated;
+    double mrr = sum_rr / evaluated;
+    double avg_ms = total_ms / evaluated;
+
+    printf(" Scoring: %s | %d quer%s evaluated (%d skipped: no judgments, %d malformed)\n",
+           scoring_mode == 2 ? "TF-IDF" : "term frequency",
+           evaluated, evaluated == 1 ? "y" : "ies", skipped, malformed);
+
+    printf("  Precision@%d : %.4f\n", k, mean_p);
+    printf("  Recall@%d    : %.4f\n", k, mean_r);
+    printf("  MRR          : %.4f\n", mrr);
+    printf("  Avg latency  : %.4f ms\n", avg_ms);
+    printf("  Max latency  : %.4f ms\n", max_ms);
+
+    if (total_ms > 0.0) {
+        printf("  Throughput   : %.1f queries/s\n", 1000.0 * evaluated / total_ms);
+    } else {
+        printf("  Throughput   : too fast to measure with clock()\n");
+    }
+
+    // Append a summary row to quality.csv
+    FILE *f = fopen("quality.csv", "a");
+
+    if (f != NULL) {
+
+        if (file_is_empty(f)) {
+            fprintf(f, "scoring,k,queries_evaluated,queries_skipped,precision_at_k,recall_at_k,mrr,avg_latency_ms,max_latency_ms,throughput_qps\n");
+        }
+
+        fprintf(f, "%s,%d,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.2f\n",
+                scoring_mode == 2 ? "tfidf" : "tf", k, evaluated, skipped,
+                mean_p, mean_r, mrr, avg_ms, max_ms,
+                total_ms > 0.0 ? 1000.0 * evaluated / total_ms : 0.0);
+
+        fclose(f);
+
+        printf("  Summary appended to quality.csv (per-query rows in quality_queries.csv)\n");
+    }
+}
+
 /* ------------------------------------------------
         SECTION 10: Settings and Configuration
    ------------------------------------------------ */
-
 /* Display the settings menu */
 static void settings(void) {
 
@@ -2102,13 +2545,9 @@ static void settings(void) {
 /* Change the maximum number of search results displayed */
 static void change_results(void) {
 
-    printf("Current number of results to be shown: %d\n",
-           max_search_results);
+    printf("Current number of results to be shown: %d\n", max_search_results);
 
-    int new_max_results = read_int(
-        "Enter new number of results (1-100): ",
-        1, 100, max_search_results
-    );
+    int new_max_results = read_int( "Enter new number of results (1-100): ", 1, 100, max_search_results);
 
     // Ask the user to confirm the change
     if (confirm_yes_no("Confirm? (Y/N): ")) {
@@ -2169,7 +2608,7 @@ static void change_scoring_mode(void) {
 /* Change whether stopwords are included in the index */
 static void change_stopwords(void) {
 
-    // Display the current stopword setting
+    // Show the current stopword setting
     if (use_stopwords) {
 
         printf("Stopwords are currently: REMOVED "
@@ -2182,11 +2621,10 @@ static void change_stopwords(void) {
                "(indexed and searchable)\n");
     }
 
-    // Ask the user whether they want to change the setting
+    // Ask the user to confirm the change
     if (use_stopwords) {
 
         if (!confirm_yes_no("Keep stopwords instead? (Y/N): ")) {
-
             printf("No changes applied.\n");
             return;
         }
@@ -2195,14 +2633,13 @@ static void change_stopwords(void) {
     else {
 
         if (!confirm_yes_no("Remove stopwords instead? (Y/N): ")) {
-
             printf("No changes applied.\n");
             return;
         }
     }
 
-    // Change the stopword setting
-    if (use_stopwords) {
+    // Switch the stopword setting
+    if (use_stopwords == 1) {
         use_stopwords = 0;
     }
 
@@ -2212,10 +2649,10 @@ static void change_stopwords(void) {
 
     printf("Stopword setting changed.\n");
 
-    // Check whether a collection has been loaded
+    // Check if a collection has been loaded
     if (collection.count > 0) {
 
-        // Ask whether the index should be rebuilt immediately
+        // Ask whether to rebuild the index
         if (confirm_yes_no(
             "The index must be rebuilt for this to take effect. Rebuild now? (Y/N): "
         )) {
@@ -2225,7 +2662,7 @@ static void change_stopwords(void) {
 
         else {
 
-            // Mark the existing index as outdated
+            // Mark the old index as outdated
             index_built = 0;
 
             printf("Index marked out of date. "
