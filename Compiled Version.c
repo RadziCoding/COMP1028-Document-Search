@@ -2616,9 +2616,9 @@ static void report_quality(const QualityTotals *t, int k) {
     printf("\nScoring: %s | %d queries evaluated (%d skipped: no judgments, %d malformed)\n", mode_name, t->evaluated, t->skipped, t->malformed);
     printf("Precision@%d : %.4f\n", k, mean_precision);
     printf("Recall@%d    : %.4f\n", k, mean_recall);
-    printf("MRR         : %.4f\n", mrr);
-    printf("Avg latency : %.4f ms\n", avg_ms);
-    printf("Max latency : %.4f ms\n", t->max_ms);
+    printf("MRR          : %.4f\n", mrr);
+    printf("Avg latency  : %.4f ms\n", avg_ms);
+    printf("Max latency  : %.4f ms\n", t->max_ms);
 
     if (throughput > 0.0) {
         printf("Throughput  : %.1f queries/s\n", throughput);
