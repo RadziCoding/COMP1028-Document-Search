@@ -7,17 +7,19 @@
           : Mohamed Yaish Ali (20798601)
 
  * Sections Overview
- * 1. Constants, structures, globals, prototypes
- * 2. Tokenizer & file helpers ............... Radzi
- * 3. Inverted index ......................... Chloe
- * 4. Memory cleanup ......................... Sofea
- * 5. Loading and building ................... Sofea
- * 6. Query, ranking and display ............. Chloe
- * 7. Statistics, report, saving index........ Hema
+ * 1. Constants, Structures, Globals, Prototypes
+ * 2. Tokenizer & File Helpers ............... Radzi
+ * 3. Inverted Undex ......................... Chloe
+ * 3b. Linked-List Index (Comparison Only) ... Everyone
+ * 4. Memory Cleanup ......................... Sofea
+ * 5. Loading and Building ................... Sofea
+ * 6. Query, Ranking and Display ............. Chloe
+ * 7. Statistics, Report, Saving Index........ Hema
  * 8. Loading Persistent Index ............... Hema
  * 9. View Document, Benchmark, Quality ...... Yaish
+ * 9b. Hash Table vs Linked-List Comparison .. Everyone
  * 10. Settings and Configuration ............ Yaish
- * 11. Menu and main ......................... Yaish
+ * 11. Menu and Main ......................... Yaish
  */
 
 #include <stdio.h>
@@ -30,7 +32,6 @@
 #include <time.h>       // timing (index build, search) and report timestamp
 #include <dirent.h>     // opendir/readdir: list the files in a folder
 #include <sys/stat.h>   // stat/S_ISREG: check that an entry is a normal file
-#include <limits.h>
 
 /* ---------------------------------------
         SECTION 1: Constants
@@ -78,6 +79,7 @@ typedef struct {
 } Collection;
 
 // The inverted index: a hash table of Terms
+// The hash table: an array of HASH_SIZE slots ("buckets"). Each slot holds the first word of a chain of the words whose hash number is that slot, or NULL if no word landed there.
 typedef struct {
     Term *buckets[HASH_SIZE];
     long unique_terms;
@@ -89,9 +91,16 @@ typedef struct {
 typedef struct {
     int doc_id;
     double score;
+    // A "bit mask": one number used as 64 on/off switches. Bit i is 1 if query word i was found in this document. 
     uint64_t mask;          // bit i is 1 if query word i was found
 } Result;
 
+typedef struct ListEntry {
+     const char *word;
+     const Posting *head;          // first posting of this word
+     int doc_freq;                 // number of documents that contain the word
+     struct ListEntry *next;       // next word in the list
+} ListEntry;
 /* ------------------------------------
         SECTION 1: Global Variables
    ------------------------------------ */
@@ -122,6 +131,7 @@ static const char *STOPWORDS[] = {"a", "an", "the", "and", "or",
 /* -----------------------------------------
         SECTION 1: Function Prototypes
    ----------------------------------------- */
+// Only necessary functions to prevent clutter
 static void free_index(void);
 static void clear_last_results(void);
 static double term_score(int term_freq, int doc_freq);
@@ -145,7 +155,7 @@ static int read_line_from(FILE *f, char *buf, size_t size) {
     size_t n = strlen(buf);
 
     if (n > 0 && buf[n - 1] == '\n') {
-        buf[n - 1] = '\0';
+        buf[n - 1] = '\0';          // Remove extra enter (\n) key
     } 
     else {
         // The line was too long: skip the rest of it
@@ -176,7 +186,7 @@ static int read_line(const char *prompt, char *buf, size_t size) {
 }
 
 
-/* Keep asking until the user enters a whole number from lo to hi.
+/* Keep asking until the user enters a whole number from low(min) to high(max).
    If the input ends (Ctrl+D), return def. */
 static int read_int(const char *prompt, int lo, int hi, int def) {
 
@@ -189,7 +199,7 @@ static int read_int(const char *prompt, int lo, int hi, int def) {
         }
 
         char *end;
-        long value = strtol(line, &end, 10);
+        long value = strtol(line, &end, 10);           // Converts text into a number for error checking 
 
         // Allow spaces after the number
         while (*end == ' ' || *end == '\t') {
@@ -254,7 +264,7 @@ static int has_txt_extension(const char *name) {
    Returns NULL if the file cannot be read. */
 static char *read_file(const char *path, long *out_len) {
 
-    FILE *f = fopen(path, "rb");
+    FILE *f = fopen(path, "rb");          // "rb" = read in binary mode, so the bytes are read exactly as they are stored.
 
     if (f == NULL) {
         return NULL;
@@ -275,6 +285,7 @@ static char *read_file(const char *path, long *out_len) {
 
     rewind(f);
 
+    // Reserve memory for the whole file, including the NULL last character
     char *buf = malloc((size_t)len + 1);
 
     if (buf == NULL) {
@@ -284,7 +295,7 @@ static char *read_file(const char *path, long *out_len) {
 
     size_t got = fread(buf, 1, (size_t)len, f);
 
-    if (ferror(f)) {
+    if (got != (size_t)len || ferror(f)) {
     free(buf);
     fclose(f);
     return NULL;
@@ -332,6 +343,7 @@ static int next_token(const char **p, char *out) {
         s++;
     }
 
+    // Finish the word with '\0' (NULL character) so it becomes a proper C string.
     out[n] = '\0';
     *p = s;
 
@@ -382,17 +394,19 @@ static unsigned long hash_word(const char *string) {
 
     unsigned long hash_value = 5381;    // starting value of the djb2 algorithm
 
+    // Multiply by 33 and add the next letter. This mixes in every letter, so different words usually end up with different numbers.
     while (*string != '\0') {
         hash_value = hash_value * 33 + (unsigned char)*string;
         string++;
     }
-
+    // The remainder after dividing by HASH_SIZE is always between 0 and HASH_SIZE-1, so it can be used as a bucket position.
     return hash_value % HASH_SIZE;
 }
 
 // Look for a word in the index. Returns its Term, or NULL if it is not there.
 static Term *find_term(const char *word) {
 
+    // Jump straight to the right bucket (no searching through all the words), then walk that bucket's short chain.
     Term *current = g_index.buckets[hash_word(word)];
 
     while (current != NULL) {
@@ -434,12 +448,14 @@ static Term *find_or_create_term(const char *word, int *created) {
         free(term);
         return NULL;
     }
-
+    
+    // The index keeps its own copy of the word, because the original text will be freed later.
     strcpy(term->word, word);
 
     // Put the new Term at the front of its bucket's list
     unsigned long bucket = hash_word(word);
 
+    // Put the new word at the FRONT of its bucket's chain. That is quick: there is no need to walk to the end of the chain.      
     term->next = g_index.buckets[bucket];
     g_index.buckets[bucket] = term;
     g_index.unique_terms++;
@@ -453,8 +469,7 @@ static Term *find_or_create_term(const char *word, int *created) {
 
 // Record one occurrence of a word in a document.
 // Returns -1 = out of memory, 0 = existing posting updated, 1 = new posting added.
-// (Documents are indexed one after another, so a word's newest posting is
-//  always at the tail of its list.)
+// (Documents are indexed one after another, so a word's newest posting is always at the tail of its list.)
 static int add_occurrence(Term *term, int doc_id) {
 
     // Same document as the last posting: just count one more
@@ -464,6 +479,7 @@ static int add_occurrence(Term *term, int doc_id) {
     }
 
     // First time this word appears in this document: add a posting
+    // Posting holds data (doc_id, freq) and a pointer to the next node.      
     Posting *posting = malloc(sizeof *posting);
 
     if (posting == NULL) {
@@ -488,6 +504,80 @@ static int add_occurrence(Term *term, int doc_id) {
     return 1;
 }
 
+/* ----------------------------------------------------------
+        SECTION 3b: Linked-List Index (Comparison Only)
+   ---------------------------------------------------------- */
+// ONE long linked list holding every word. To look a word up we must walk the list from the first node until we find it, which takes about N/2 comparisons for N words.
+// It exists only so that menu option 12 can measure how much faster the hash table is.
+// It is built from the hash table when needed and freed straight afterwards, so it can never be out of date.
+
+// Look for a word by walking the list from the first node. Returns the node, or NULL.
+static const ListEntry *find_in_list(const ListEntry *head, const char *word) {
+
+    for (const ListEntry *entry = head; entry != NULL; entry = entry->next) {
+
+        if (strcmp(entry->word, word) == 0) {
+            return entry;
+        }
+    }
+
+    return NULL;
+}
+
+// Free every node of a linked-list index.
+// The words and postings belong to the hash table, so they are NOT freed here.
+static void free_list_index(ListEntry *head) {
+
+    while (head != NULL) {
+        ListEntry *next = head->next;
+        free(head);
+        head = next;
+    }
+}
+
+// Build the linked list by visiting every word stored in the hash table.
+// New nodes are added at the END, so the list follows the order of the hash buckets.
+// Returns 1 on success (*out_head = first node, *out_count = number of nodes), or 0 if memory runs out (nothing is left allocated).
+static int build_list_index(ListEntry **out_head, long *out_count) {
+
+    ListEntry *head = NULL;
+    ListEntry *tail = NULL;
+    long count = 0;
+
+    for (int b = 0; b < HASH_SIZE; b++) {
+
+        for (const Term *term = g_index.buckets[b]; term != NULL; term = term->next) {
+
+            ListEntry *entry = malloc(sizeof *entry);
+
+            if (entry == NULL) {
+                free_list_index(head);
+                return 0;
+            }
+
+            entry->word = term->word;
+            entry->head = term->head;
+            entry->doc_freq = term->doc_freq;
+            entry->next = NULL;
+
+            if (tail == NULL) {
+                head = entry;           // first node
+            }
+            else {
+                tail->next = entry;     // add after the last node
+            }
+
+            tail = entry;
+            count++;
+        }
+    }
+
+    *out_head = head;
+    *out_count = count;
+
+    return 1;
+}
+
 /* ---------------------------------------
         SECTION 4: Memory & Cleanup
    --------------------------------------- */
@@ -506,8 +596,9 @@ static void free_index_struct(Index *ix) {
             Posting *posting = term->head;
 
             while (posting != NULL) {
+                // Remember the next node BEFORE freeing this one.      
                 Posting *next_posting = posting->next;
-                free(posting);
+                free(posting);          // Memory must not be touched after free()
                 posting = next_posting;
             }
 
@@ -660,10 +751,18 @@ static void clean_folder_path(char *folder) {
 }
 
 
-/* Make the docs array bigger when it is full. Returns 1 on success, 0 if out of memory. */
+// Make the docs array bigger when it is full. Returns 1 on success, 0 if out of memory. 
 static int grow_docs(Document **docs, int *capacity) {
 
-    int new_capacity = (*capacity == 0) ? 64 : *capacity * 2;
+    int current_capacity = *capacity;
+    int new_capacity;
+
+    if (current_capacity == 0) {
+          new_capacity = 64;
+    }
+    else {
+          new_capacity = current_capacity * 2;
+    }
 
     Document *bigger = realloc(*docs, (size_t)new_capacity * sizeof **docs);
 
@@ -798,6 +897,7 @@ static void load_collection(void) {
     }
 
     // Sort by name, then give each document its ID (its position in the array)
+    // qsort calls cmp_docs_by_name to decide which of two documents comes first.      
     qsort(docs, (size_t)count, sizeof *docs, cmp_docs_by_name);
 
     for (int i = 0; i < count; i++) {
@@ -837,15 +937,17 @@ static int index_document(Document *doc, long *raw_words, size_t *word_bytes) {
 
         (*raw_words)++;
 
-        // Skip stopwords such as "the" and "and"
+        // Skip stopwords
         if (use_stopwords && is_stopword(word)) {
             continue;
         }
 
         int created = 0;
+        // Find this word's entry in the index (it is created the first time the word is seen).      
         Term *term = find_or_create_term(word, &created);
         int result = -1;
 
+        // Record "this word appears in this document": either add 1 to the existing count or create a new posting.      
         if (term != NULL) {
             result = add_occurrence(term, doc->id);
         }
@@ -914,6 +1016,7 @@ static void build_index(void) {
         }
     }
 
+    // The index is ready: from now on searching is allowed.      
     index_built = 1;
 
     double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
@@ -929,6 +1032,27 @@ static void build_index(void) {
     printf("Memory used  : %.2f KB\n", memory_kb);
 
     validate_collection(collection.count, raw_words);
+}
+
+/* Count the documents whose file cannot be opened at its saved path.
+   Used after loading an index and before benchmarking: the index search does not need the original files, but "View document" and the linear scan do. */
+static int count_unreadable_docs(void) {
+
+    int unreadable = 0;
+
+    for (int i = 0; i < collection.count; i++) {
+
+        FILE *f = fopen(collection.docs[i].path, "rb");
+
+        if (f == NULL) {
+            unreadable++;
+        }
+        else {
+            fclose(f);
+        }
+    }
+
+    return unreadable;
 }
 
 /* ----------------------------------------------
@@ -959,6 +1083,7 @@ static int alloc_track_arrays(double **scores, uint64_t **masks) {
         return 1;
     }
 
+    // calloc gives memory that is already filled with zeros, so every score starts at 0 and every mask starts with no bits set.      
     *scores = calloc((size_t)collection.count, sizeof(**scores));
     *masks = calloc((size_t)collection.count, sizeof(**masks));
 
@@ -973,8 +1098,7 @@ static int alloc_track_arrays(double **scores, uint64_t **masks) {
     return 1;
 }
 
-// Used by the linear scan: count the query words in one document's text
-// and add their scores to that document.
+// Used by the linear scan: count the query words in one document's text and add their scores to that document.
 static void score_document_text(const char *text, int doc_id, char terms[][MAX_WORD], int nterms, double *scores, uint64_t *masks) {
 
     int frequencies[MAX_QUERY_TERMS] = {0};
@@ -1043,6 +1167,10 @@ static int cmp_result(const void *a, const void *b) {
     const Result *first = (const Result *)a;
     const Result *second = (const Result *)b;
 
+    /* qsort calls this function with two results. A NEGATIVE return value puts 'first' earlier,
+       a POSITIVE value puts it later. Returning -1 when 'first' has the higher score therefore
+       puts the highest scores at the front. */
+          
     if (first->score > second->score) {
         return -1;
     }
@@ -1063,10 +1191,10 @@ static int cmp_result(const void *a, const void *b) {
 }
 
 // Score of ONE query word in ONE document.
-//   Mode 1 (term frequency): score = tf
-//   Mode 2 (TF-IDF):         score = (1 + ln(tf)) * ln(1 + N / df)
+// Mode 1 (term frequency): score = tf
+// Mode 2 (TF-IDF): score = (1 + ln(tf)) * ln(1 + N / df)
 // where tf = times the word appears in the document,
-//       df = number of documents containing the word, N = number of documents
+// df = number of documents containing the word, N = number of documents
 static double term_score(int term_freq, int doc_freq) {
 
     if (doc_freq <= 0 || collection.count <= 0) {
@@ -1074,6 +1202,8 @@ static double term_score(int term_freq, int doc_freq) {
     }
 
     if (scoring_mode == 2) {
+        // tf_part grows slowly (10 occurrences are not worth 10 times one occurrence).
+        // idf_part is larger for words that appear in FEW documents, because they say more.
         double tf_part = 1.0 + log((double)term_freq);
         double idf_part = log(1.0 + (double)collection.count / (double)doc_freq);
         return tf_part * idf_part;
@@ -1121,14 +1251,17 @@ static Result *finalise_results(double *scores, uint64_t *masks, int *count) {
         }
     }
 
+    // Sort the matches, best score first (cmp_result decides the order).      
     qsort(results, (size_t)matched, sizeof(*results), cmp_result);
 
     return results;
 }
 
-// Search using the inverted index: only the posting lists of the
-// query words are visited, so documents without those words are never touched.
-static Result *search_index(char terms[][MAX_WORD], int nterms, int *count) {
+/* Shared search routine used by both index types.
+   Each query word is looked up either in the hash table (use_list = 0) or in the linked-list index 'list' (use_list = 1). 
+   Everything after the lookup (scoring, the match mask, sorting) is exactly the same, so the two can be compared fairly.
+   Only the posting lists of the query words are visited, so documents without those words are never touched. */
+static Result *search_postings(int use_list, const ListEntry *list, char terms[][MAX_WORD], int nterms, int *count) {
 
     double *scores = NULL;
     uint64_t *masks = NULL;
@@ -1140,20 +1273,41 @@ static Result *search_index(char terms[][MAX_WORD], int nterms, int *count) {
 
     for (int i = 0; i < nterms; i++) {
 
-        Term *term = find_term(terms[i]);
+        // Look the word up; we only need its posting list and its document frequency
+        const Posting *head = NULL;
+        int doc_freq = 0;
 
-        if (term == NULL) {
+        if (use_list) {
+            const ListEntry *entry = find_in_list(list, terms[i]);
+
+            if (entry != NULL) {
+                head = entry->head;
+                doc_freq = entry->doc_freq;
+            }
+        }
+        else {
+            const Term *term = find_term(terms[i]);
+
+            if (term != NULL) {
+                head = term->head;
+                doc_freq = term->doc_freq;
+            }
+        }
+
+        if (head == NULL) {
             continue;       // this word is not in any document
         }
 
         // Walk the posting list: one entry per document containing the word
-        for (Posting *p = term->head; p != NULL; p = p->next) {
+        for (const Posting *p = head; p != NULL; p = p->next) {
 
             if (p->doc_id < 0 || p->doc_id >= collection.count) {
                 continue;
             }
 
-            scores[p->doc_id] += term_score(p->freq, term->doc_freq);
+            // Add this word's score to the document it was found in.
+            scores[p->doc_id] += term_score(p->freq, doc_freq);
+            // Switch on bit i of this document's mask. '1 << i' makes a number with only bit i on, and '|=' turns it on without changing the other bits.
             masks[p->doc_id] |= (UINT64_C(1) << i);
         }
     }
@@ -1166,8 +1320,19 @@ static Result *search_index(char terms[][MAX_WORD], int nterms, int *count) {
     return results;
 }
 
-// Search WITHOUT the index (only used to benchmark against search_index):
-// every document is read from disk and split into words for every query.
+// Search using the inverted index: only the posting lists of the query words are visited, so documents without those words are never touched.
+static Result *search_index(char terms[][MAX_WORD], int nterms, int *count) {
+
+    return search_postings(0, NULL, terms, nterms, count);
+}
+
+// Search using the linked-list index (only for the comparison in menu option 12)
+static Result *search_list_index(const ListEntry *list, char terms[][MAX_WORD], int nterms, int *count) {
+
+    return search_postings(1, list, terms, nterms, count);
+}
+
+// Search WITHOUT the index (only used to benchmark against search_index): every document is read from disk and split into words for every query.
 static Result *search_linear(char terms[][MAX_WORD], int nterms, int *count) {
 
     double *scores = NULL;
@@ -1198,7 +1363,7 @@ static Result *search_linear(char terms[][MAX_WORD], int nterms, int *count) {
     return results;
 }
 
-// Print the query words a document matched, e.g. "renewable, energy"
+// Print the query words a document matched, e.g. "foul, play"
 static void print_matched_terms(FILE *out, char terms[][MAX_WORD], int nterms, uint64_t mask) {
 
     int first = 1;
@@ -1221,16 +1386,21 @@ static void print_matched_terms(FILE *out, char terms[][MAX_WORD], int nterms, u
 // Print the results as a table (to the screen or to a report file)
 static void print_results(FILE *out, char terms[][MAX_WORD], int nterms, Result *results, int count, int max_show) {
 
+    // No documents match     
     if (count <= 0) {
         fprintf(out, "No documents matched your query.\n");
         return;
     }
 
-    int num_to_show = (count < max_show) ? count : max_show;
+    // Determine how many results to display (capped at max_show)      
+    int num_to_show = count;
+    if (count > max_show) {
+        num_to_show = max_show;
+    }
 
     fprintf(out, "%d matching document(s). \nShowing top %d:\n\n", count, num_to_show);
     fprintf(out, "%-5s %-30s %-10s %s\n", "Rank", "File", "Score", "Matched terms");
-    printf ("-----------------------------------------------------------------------------------------------------\n");
+    fprintf(out, "-----------------------------------------------------------------------------------------------------\n");
 
     for (int rank = 0; rank < num_to_show; rank++) {
 
@@ -1282,7 +1452,7 @@ static void do_search(void) {
     clock_t end = clock();
 
     if (result_count < 0) {
-        printf("Error: memory allocation failed.\n");
+        printf("Error: Memory allocation failed.\n");
         return;
     }
 
@@ -1291,8 +1461,7 @@ static void do_search(void) {
     print_results(stdout, query_terms, term_count, results, result_count, max_search_results);
     printf("\nSearch time: %.4f ms\n", elapsed_ms);
 
-    // Replace the previous results with this search
-    // (done last, so an invalid query does not erase the old results)
+    // Replace the previous results with this search (done last, so an invalid query does not erase the old results)
     clear_last_results();
 
     last_results = results;
@@ -1463,7 +1632,6 @@ static void save_report(void) {
 }
 
 /* Save the index to index.dat
-
    File format (plain text):
    COMP1028IDX 1
    STOPWORDS <0|1>
@@ -1535,7 +1703,7 @@ static void save_index(void) {
 /* A copy of the current data, so a failed load can be undone */
 typedef struct {
     Collection coll;
-    Index *idx;         // a pointer, because Index is big (about 400 KB)
+    Index *idx;         // a pointer, because Index is big
     int stopwords;
     int built;
 } SavedState;
@@ -1586,6 +1754,8 @@ static int read_document_table(FILE *f, int ndocs) {
         Document *d = &collection.docs[i];
 
         // Each line must have 5 fields, and the ID must be i
+        // sscanf reads values out of a line of text: next TAB (so file names containing spaces work)
+        // Returns number of values met
         if (fgets(line, sizeof line, f) == NULL || sscanf(line, "%d\t%ld\t%ld\t%255[^\t]\t%1023[^\n]", &d->id, &d->total_terms, &d->unique_terms, d->filename, d->path) != 5 || d->id != i) {
 
             printf("\nindex.dat is corrupt (document table).\n");
@@ -1622,6 +1792,7 @@ static int read_one_term(FILE *f, int ndocs) {
     char word[MAX_WORD];
     int doc_freq = 0;
 
+    // fscanf returns how many values it read (read at most 127 characters, so no overflow)
     if (fscanf(f, "%127s %d", word, &doc_freq) != 2 || doc_freq < 1 || doc_freq > ndocs) {
         printf("index.dat is corrupt (term entry).\n");
         return 0;
@@ -1861,6 +2032,14 @@ static void load_index(void) {
 
         printf("\nLoaded index: %d docs, %ld unique terms, %ld postings.\n", collection.count, g_index.unique_terms, g_index.total_postings);
 
+        // The index itself is fine, but the saved file paths may not work from here    
+        int unreadable = count_unreadable_docs();
+
+        if (unreadable > 0) {
+            printf("Warning: %d of %d document file(s) cannot be opened at their saved paths.\n", unreadable, collection.count);
+            printf("Searching still works, but 'View document' and the benchmark need the original files.\n");
+            printf("Run the program from the folder you used when the index was saved.\n");
+          }
     } 
     else {
 
@@ -1906,8 +2085,7 @@ static void view_document(void) {
         return;
     }
 
-    printf("--- %s (ID %d, %ld bytes, %ld terms, %ld unique) ---\n\n",
-           d->filename, d->id, len, d->total_terms, d->unique_terms);
+    printf("--- %s (ID %d, %ld bytes, %ld terms, %ld unique) ---\n\n", d->filename, d->id, len, d->total_terms, d->unique_terms);
 
     if (len == 0) {
         printf("(empty document)\n");
@@ -1950,37 +2128,53 @@ static int file_is_empty(FILE *f) {
     return ftell(f) == 0;
 }
 
-/* Run one search 'runs' times and return the average time in milliseconds.
-   use_index = 1: inverted index search, 0: linear scan. */
-static double time_search(int use_index, char terms[][MAX_WORD], int nterms,
-                          int runs, int *match_count) {
+/* Run one search repeatedly and return the average time in milliseconds.
+   Method: 0 = linear scan, 1 = hash-table index, 2 = linked-list index (needs 'list').
+   At least 'runs' repetitions are done. If the total time is shorter than min_total_ms, the number of repetitions is multiplied by 10 and the timing is repeated, because
+   clock() is too coarse to time a search that takes only a few microseconds.
+   *runs_done is set to the number of repetitions actually used. */
+static double time_search(int method, const ListEntry *list, char terms[][MAX_WORD], int nterms, int runs, double min_total_ms, int *match_count, int *runs_done) {
 
-    clock_t start = clock();
+    int repetitions = runs;
 
-    for (int i = 0; i < runs; i++) {
+    while (1) {
 
-        Result *results;
+        clock_t start = clock();
 
-        if (use_index) {
-            results = search_index(terms, nterms, match_count);
-        } 
-        else {
-            results = search_linear(terms, nterms, match_count);
+        for (int i = 0; i < repetitions; i++) {
+
+            Result *results;
+
+            if (method == 1) {
+                results = search_index(terms, nterms, match_count);
+            }
+            else if (method == 2) {
+                results = search_list_index(list, terms, nterms, match_count);
+            }
+            else {
+                results = search_linear(terms, nterms, match_count);
+            }
+
+            free(results);
         }
 
-        free(results);
+        clock_t end = clock();
+
+        double total_ms = 1000.0 * (double)(end - start) / CLOCKS_PER_SEC;
+
+        // Long enough to trust (or we have already repeated a million times)
+        if (total_ms >= min_total_ms || repetitions >= 1000000) {
+            *runs_done = repetitions;
+            return total_ms / repetitions;
+        }
+
+        repetitions *= 10;
     }
-
-    clock_t end = clock();
-
-    return 1000.0 * (double)(end - start) / CLOCKS_PER_SEC / runs;
 }
-
 
 /* Compare two sorted result lists.
    Returns 1 if document IDs and scores match, 0 otherwise. */
-static int compare_results(const Result *indexed, int indexed_count,
-                           const Result *linear, int linear_count) {
+static int compare_results(const Result *indexed, int indexed_count, const Result *linear, int linear_count) {
 
     if (indexed_count != linear_count) {
         return 0;
@@ -2040,6 +2234,17 @@ static void benchmark(void) {
         return;
     }
 
+    // The linear scan reads the original files, so every one of them must be readable.
+    // Otherwise the comparison (and the data saved to benchmark.csv) would be wrong.
+    int unreadable = count_unreadable_docs();
+
+    if (unreadable > 0) {
+        printf("\nCannot benchmark: %d document file(s) cannot be opened, so the linear scan\n", unreadable);
+        printf("would not be a fair comparison.\n");
+        printf("Run the program from the folder used when the index was built, or rebuild the index.\n");
+        return;
+    }              
+
     int runs = read_int("Number of repetitions (1-1000): ", 1, 1000, 10);
 
     // Use term-frequency scoring for both, so the work is the same
@@ -2049,15 +2254,19 @@ static void benchmark(void) {
 
     int matches_indexed = 0;
     int matches_linear = 0;
+    int indexed_runs = 0;
+    int linear_runs = 0;
 
-    double indexed_ms = time_search(1, terms, nterms, runs, &matches_indexed);
-    double linear_ms = time_search(0, terms, nterms, runs, &matches_linear);
+    // The indexed search takes only microseconds, so it is repeated until the total time is at least 50 ms (long enough for clock() to measure). 
+    // The linear scan is slow enough to be timed with the number of repetitions the user asked for.              
+    double indexed_ms = time_search(1, NULL, terms, nterms, runs, 50.0, &matches_indexed, &indexed_runs);
+    double linear_ms = time_search(0, NULL, terms, nterms, runs, 0.0, &matches_linear, &linear_runs);
 
     scoring_mode = saved_mode;
 
-    printf("\nQuery '%s' (%d term(s)), %d run(s), %d document(s)\n", query, nterms, runs, collection.count);
-    printf("Indexed search : %.4f ms/query (%d matches)\n", indexed_ms, matches_indexed);
-    printf("Linear scan    : %.4f ms/query (%d matches)\n", linear_ms, matches_linear);
+    printf("\nQuery '%s' (%d term(s), %d run(s), %d document(s)\n", query, nterms, runs, collection.count);
+    printf("Indexed search : %.4f ms/query (%d matches, %d runs))\n", indexed_ms, matches_indexed, indexed_runs);
+    printf("Linear scan    : %.4f ms/query (%d matches, %d runs))\n", linear_ms, matches_linear, linear_runs);
 
     if (indexed_ms > 0.0) {
         printf("Speed-up       : %.1fx\n", linear_ms / indexed_ms);
@@ -2068,7 +2277,7 @@ static void benchmark(void) {
 
     // Both methods must find the same documents
     /* Run both searches once more to compare their actual results.
-   These extra searches are not included in the benchmark timings. */
+       These extra searches are not included in the benchmark timings. */
           int check_indexed_count = 0;
           int check_linear_count = 0;
 
@@ -2076,13 +2285,16 @@ static void benchmark(void) {
 
           Result *linear_results = search_linear(terms, nterms, &check_linear_count);
 
-          if (compare_results(indexed_results, check_indexed_count, linear_results, check_linear_count)) {
+          if (check_indexed_count < 0 || check_linear_count < 0)  {
+
+                    printf("Verification    : Could not run (out of memory).\n");
+          }
+          else if (compare_results(indexed_results, check_indexed_count, linear_results, check_linear_count)) {
 
                     printf("Verification    : PASS - document IDs and scores match.\n");
           }
           else {
-
-                    printf("Verification     : WARNING - search results differ!\n");
+                  printf("Verification     : WARNING - search results differ!\n");
           }
 
           free(indexed_results);
@@ -2099,6 +2311,7 @@ static void benchmark(void) {
                     fprintf(f, "query,terms,docs,runs,indexed_ms,linear_ms,matches_indexed,matches_linear\n");
           }
 
+          // 'runs' is the number of repetitions of the linear scan (the indexed search used more)        
           write_csv_field(f, query);
           fprintf(f, ",%d,%d,%d,%.6f,%.6f,%d,%d\n", nterms, collection.count, runs, indexed_ms, linear_ms, matches_indexed, matches_linear);
 
@@ -2116,7 +2329,7 @@ static void benchmark(void) {
                     <query_id> <iter> <doc_name> <relevance>      (TREC style)
                   <doc_name> is a file name with or without ".txt".
                   A document counts as relevant if relevance > 0 (or is missing).
-                  Lines that do not start with a number (e.g. a header) are ignored.
+                  Lines that do not start with a number are ignored.
 */
 
 // "Query qid says document doc_id is relevant"
@@ -2147,7 +2360,8 @@ typedef struct {
     double max_ms;
 } QualityTotals;
 
-/* Find a document by file name (with or without .txt). Returns its ID, or -1. */
+/* Find a document by file name (with or without .txt). 
+   Returns its ID, or -1. */
 static int find_doc_by_name(const char *name) {
 
     size_t name_len = strlen(name);
@@ -2261,7 +2475,16 @@ static int load_qrels(const char *path, Qrel **out, int *out_count, int *unmatch
         // Make the array bigger when it is full
         if (count >= capacity) {
 
-            int new_capacity = (capacity == 0) ? 256 : capacity * 2;
+            int new_capacity;
+
+            // Start at 256 if the array is empty, otherwise, double the current size      
+            if (capacity == 0) {
+                  new_capacity = 256;
+            }
+            else {
+                  new_capacity = capacity * 2;
+            }
+                  
             Qrel *bigger = realloc(qrels, (size_t)new_capacity * sizeof *qrels);
 
             if (bigger == NULL) {
@@ -2306,10 +2529,8 @@ static int mark_relevant_docs(const Qrel *qrels, int nqrels, int qid, char *rel_
     return total;
 }
 
-/* Look at a ranked result list: count relevant documents in the top K,
-   and find the reciprocal rank of the first relevant document. */
-static void measure_ranking(const Result *results, int count, int k,
-                            const char *rel_flag, int *hits, double *rr) {
+// Look at a ranked result list: count relevant documents in the top K, and find the reciprocal rank of the first relevant document. 
+static void measure_ranking(const Result *results, int count, int k, const char *rel_flag, int *hits, double *rr) {
 
     *hits = 0;
     *rr = 0.0;
@@ -2324,6 +2545,8 @@ static void measure_ranking(const Result *results, int count, int k,
         if (rel_flag[results[i].doc_id]) {
 
             if (*rr == 0.0) {
+            // Reciprocal rank: first relevant document at rank 1 gives 1.0, at rank 2 gives 0.5, at rank 5 gives 0.2.
+            // MRR is the average of this over all queries.
                 *rr = 1.0 / (double)(i + 1);
             }
 
@@ -2334,9 +2557,8 @@ static void measure_ranking(const Result *results, int count, int k,
     }
 }
 
-/* Run one query and score it. Returns 1 on success, 0 if out of memory. */
-static int score_one_query(const char *text, int k, const char *rel_flag,
-                           int total_relevant, QueryScore *score) {
+// Run one query and score it. Returns 1 on success, 0 if out of memory. 
+static int score_one_query(const char *text, int k, const char *rel_flag, int total_relevant, QueryScore *score) {
 
     char terms[MAX_QUERY_TERMS][MAX_WORD];
     int count = 0;
@@ -2361,6 +2583,8 @@ static int score_one_query(const char *text, int k, const char *rel_flag,
     measure_ranking(results, count, k, rel_flag, &score->hits, &score->rr);
     free(results);
 
+    // Precision@K = relevant documents in the top K / K.
+    // Recall@K    = relevant documents in the top K / ALL relevant documents.
     score->precision = (double)score->hits / (double)k;
     score->recall = (double)score->hits / (double)total_relevant;
 
@@ -2381,7 +2605,13 @@ static void report_quality(const QualityTotals *t, int k) {
         throughput = 1000.0 * n / t->total_ms;
     }
 
-    const char *mode_name = (scoring_mode == 2) ? "TF-IDF" : "term frequency";
+    const char *mode_name ;
+    if (scoring_mode == 2) {
+          mode_name = "TF-IDF";
+    }
+    else {
+          mode_name = "Term Frequency";
+    }              
 
     printf("\nScoring: %s | %d queries evaluated (%d skipped: no judgments, %d malformed)\n", mode_name, t->evaluated, t->skipped, t->malformed);
     printf("Precision@%d : %.4f\n", k, mean_precision);
@@ -2404,13 +2634,10 @@ static void report_quality(const QualityTotals *t, int k) {
     }
 
     if (file_is_empty(f)) {
-        fprintf(f, "scoring,k,queries_evaluated,queries_skipped,precision_at_k,recall_at_k,"
-                   "mrr,avg_latency_ms,max_latency_ms,throughput_qps\n");
+        fprintf(f, "scoring,k,queries_evaluated,queries_skipped,precision_at_k,recall_at_k," "mrr,avg_latency_ms,max_latency_ms,throughput_qps\n");
     }
 
-    fprintf(f, "%s,%d,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.2f\n",
-            (scoring_mode == 2) ? "tfidf" : "tf", k, t->evaluated, t->skipped,
-            mean_precision, mean_recall, mrr, avg_ms, t->max_ms, throughput);
+    fprintf(f, "%s,%d,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.2f\n", (scoring_mode == 2) ? "tfidf" : "tf", k, t->evaluated, t->skipped, mean_precision, mean_recall, mrr, avg_ms, t->max_ms, throughput);
 
     fclose(f);
 
@@ -2438,8 +2665,7 @@ static void evaluate_quality(void) {
     char query_path[PATH_LEN];
     char qrels_path[PATH_LEN];
 
-    if (!read_line("Queries file (<query_id> <text> per line): ", query_path, sizeof query_path) ||
-        !read_line("Qrels file (relevance judgments): ", qrels_path, sizeof qrels_path)) {
+    if (!read_line("Queries file (<query_id> <text> per line): ", query_path, sizeof query_path) || !read_line("Qrels file (relevance judgments): ", qrels_path, sizeof qrels_path)) {
         return;
     }
 
@@ -2561,6 +2787,241 @@ static void evaluate_quality(void) {
     }
 }
 
+/* --------------------------------------------------------
+        SECTION 9b: Hash Table vs Linked-List Index
+   -------------------------------------------------------- */
+
+// Measure how full the hash table is: how many buckets hold at least one word, and how long the longest chain is 
+static void chain_statistics(int *used_buckets, int *longest_chain) {
+
+    *used_buckets = 0;
+    *longest_chain = 0;
+
+    for (int b = 0; b < HASH_SIZE; b++) {
+
+        int length = 0;
+
+        for (const Term *term = g_index.buckets[b]; term != NULL; term = term->next) {
+            length++;
+        }
+
+        if (length > 0) {
+            (*used_buckets)++;
+        }
+
+        if (length > *longest_chain) {
+            *longest_chain = length;
+        }
+    }
+}
+
+/* Time looking up 'n' words one after another, in the linked list (use_list = 1) or in the hash table (use_list = 0).
+   Repeats until the total time is at least 50 ms, because clock() is too coarse for less.
+   Returns the average time of ONE lookup in microseconds.
+   *all_found is set to 1 if every lookup found its word (it always should). */
+static double time_lookups(int use_list, const ListEntry *list, const char **words, int n, int *all_found) {
+
+    int repetitions = 1;
+
+    while (1) {
+
+        long found = 0;
+        clock_t start = clock();
+
+        for (int r = 0; r < repetitions; r++) {
+
+            for (int i = 0; i < n; i++) {
+
+                if (use_list) {
+                    found += (find_in_list(list, words[i]) != NULL);
+                }
+                else {
+                    found += (find_term(words[i]) != NULL);
+                }
+            }
+        }
+
+        clock_t end = clock();
+
+        double total_ms = 1000.0 * (double)(end - start) / CLOCKS_PER_SEC;
+        long lookups = (long)repetitions * n;
+
+        if (total_ms >= 50.0 || repetitions >= 100000) {
+            *all_found = (found == lookups);
+            return 1000.0 * total_ms / (double)lookups;     // ms -> microseconds, per lookup
+        }
+
+        repetitions *= 10;
+    }
+}
+
+/* Compare the hash-table index with a plain linked-list index: memory used, time to look up words, and time to run a search.
+   The results are also appended to structure_comparison.csv. */
+static void compare_index_structures(void) {
+
+    if (!index_built) {
+        printf("\nBuild or load the index first.\n");
+        return;
+    }
+
+    if (g_index.unique_terms == 0) {
+        printf("\nThe index contains no words to compare.\n");
+        return;
+    }
+
+    char query[LINE_LEN];
+
+    if (!read_line("\nQuery for the search comparison: ", query, sizeof query)) {
+        return;
+    }
+
+    char terms[MAX_QUERY_TERMS][MAX_WORD];
+    int nterms = parse_query(query, terms);
+
+    if (nterms == 0) {
+        printf("Query is empty after normalization.\n");
+        return;
+    }
+
+    // Step 1: Build the linked-list index from the hash table
+    ListEntry *list = NULL;
+    long list_count = 0;
+
+    clock_t build_start = clock();
+
+    if (!build_list_index(&list, &list_count)) {
+        printf("Out of memory while building the linked-list index.\n");
+        return;
+    }
+
+    double list_build_ms = 1000.0 * (double)(clock() - build_start) / CLOCKS_PER_SEC;
+
+    // Step 2: Pick up to 2000 words, spread evenly along the list (so the average position is about the middle). Looking up every word would take far too long on a big index.
+    int sample;
+    if (list_count < 2000) {
+        sample = (int)list_count;
+    }
+    else {
+        sample = 2000;
+    }           
+                  
+    const char **words = malloc((size_t)sample * sizeof *words);
+
+    if (words == NULL) {
+        printf("Out of memory.\n");
+        free_list_index(list);
+        return;
+    }
+
+    int taken = 0;
+    long position = 0;
+
+    for (const ListEntry *entry = list; entry != NULL && taken < sample; entry = entry->next) {
+
+        // Take this word when its position reaches the next evenly spaced slot
+        if ((long long)position * sample / list_count == taken) {
+            words[taken] = entry->word;
+            taken++;
+        }
+
+        position++;
+    }
+
+    // Step 3: Measure
+    int used_buckets = 0;
+    int longest_chain = 0;
+
+    chain_statistics(&used_buckets, &longest_chain);
+
+    double hash_kb = ((double)sizeof g_index.buckets + (double)g_index.unique_terms * sizeof(Term)) / 1024.0;
+    double list_kb = ((double)list_count * sizeof(ListEntry)) / 1024.0;
+
+    int hash_found = 0;
+    int list_found = 0;
+    double hash_us = time_lookups(0, NULL, words, sample, &hash_found);
+    double list_us = time_lookups(1, list, words, sample, &list_found);
+
+    int hash_matches = 0;
+    int list_matches = 0;
+    int hash_runs = 0;
+    int list_runs = 0;
+    double hash_ms = time_search(1, NULL, terms, nterms, 1, 50.0, &hash_matches, &hash_runs);
+    double list_ms = time_search(2, list, terms, nterms, 1, 50.0, &list_matches, &list_runs);
+
+    // Both indexes must give exactly the same results for the query
+    int check_hash_count = 0;
+    int check_list_count = 0;
+    Result *hash_results = search_index(terms, nterms, &check_hash_count);
+    Result *list_results = search_list_index(list, terms, nterms, &check_list_count);
+
+    // Step 4: Show the results
+    printf("\n=== Hash table vs linked-list index ===\n");
+    printf("Words in the index : %ld (hash table has %d buckets)\n", list_count, HASH_SIZE);
+
+    printf("\nHash table structure\n");
+    printf("Buckets in use     : %d of %d\n", used_buckets, HASH_SIZE);
+    printf("Longest chain      : %d word(s)\n", longest_chain);
+    printf("Average chain      : %.2f word(s) per used bucket\n", (double)list_count / (double)used_buckets);
+    printf("Memory (estimate)  : %.2f KB\n", hash_kb);
+
+    printf("\nLinked-list structure\n");
+    printf(" Memory (estimate)  : %.2f KB\n", list_kb);
+    printf(" Time to build      : %.4f ms\n", list_build_ms);
+    printf(" (Memory counts only the lookup structure; the words and postings are shared)\n");
+
+    printf("\nWord lookup (%d words spread along the list, average of many repetitions)\n", sample);
+    printf("Hash table         : %.4f microseconds per lookup\n", hash_us);
+    printf("Linked list        : %.4f microseconds per lookup\n", list_us);
+
+    if (hash_us > 0.0) {
+        printf("Hash table is      : %.1fx faster\n", list_us / hash_us);
+    }
+
+    if (!hash_found || !list_found) {
+        printf("WARNING: some lookups did not find their word - check for a bug!\n");
+    }
+
+    printf("\nSearch for '%s' (%d term(s))\n", query, nterms);
+    printf("Hash table         : %.4f ms/query (%d matches, average of %d runs)\n", hash_ms, hash_matches, hash_runs);
+    printf("Linked list        : %.4f ms/query (%d matches, average of %d runs)\n", list_ms, list_matches, list_runs);
+
+    if (check_hash_count < 0 || check_list_count < 0) {
+        printf("Verification       : Could not run (out of memory).\n");
+    }
+    else if (compare_results(hash_results, check_hash_count, list_results, check_list_count)) {
+        printf("Verification       : PASS - both indexes return the same documents and scores.\n");
+    }
+    else {
+        printf("Verification       : WARNING - the two indexes returned different results!\n");
+    }
+
+    printf("\nTrade-off: the hash table uses more memory (a big bucket array) but looks a word\n");
+    printf("up in about the same time however many words there are. The linked list is simpler\n");
+    printf("and smaller, but its lookup time grows with the number of words.\n");
+
+    // Step 5: save the numbers as evidence for the report
+    FILE *f = fopen("structure_comparison.csv", "a");
+
+    if (f != NULL) {
+
+        if (file_is_empty(f)) {
+            fprintf(f, "query,words_in_index,buckets_used,longest_chain,hash_memory_kb,list_memory_kb," "sample_words,hash_lookup_us,list_lookup_us,hash_search_ms,list_search_ms\n");
+        }
+
+        write_csv_field(f, query);
+        fprintf(f, ",%ld,%d,%d,%.2f,%.2f,%d,%.6f,%.6f,%.6f,%.6f\n", list_count, used_buckets, longest_chain, hash_kb, list_kb, sample, hash_us, list_us, hash_ms, list_ms);
+
+        fclose(f);
+
+        printf("\nResult appended to structure_comparison.csv\n");
+    }
+
+    free(hash_results);
+    free(list_results);
+    free(words);
+    free_list_index(list);
+}
+
 /* ------------------------------------------------
         SECTION 10: Settings and Configuration
    ------------------------------------------------ */
@@ -2642,8 +3103,7 @@ static void change_stopwords(void) {
         } 
         else {
             index_built = 0;
-            printf("Index marked out of date. "
-                   "Choose 'Build index' from the main menu before searching.\n");
+            printf("Index marked out of date. " "Choose 'Build index' from the main menu before searching.\n");
         }
     }
 }
@@ -2698,10 +3158,11 @@ static void run_menu(void) {
         printf("9. Save index\n");
         printf("10. Load index\n");
         printf("11. Retrieval quality evaluation (P@K, R@K, MRR)\n");
+        printf("12. Compare hash table vs linked-list index\n");          
         printf("0. Exit\n");
         printf("=====================\n");
 
-        choice = read_int("Enter your choice: ", 0, 11, 0);     // end of input => 0 => exit
+        choice = read_int("Enter your choice: ", 0, 12, 0);     // end of input => 0 => exit
 
         switch (choice) {
             case 1:  do_search();         
@@ -2726,6 +3187,8 @@ static void run_menu(void) {
                       break;
             case 11: evaluate_quality();  
                       break;
+            case 12: compare_index_structures();
+                      break;     
             case 0:  printf("\nExiting program\n"); 
                       break;
         }
@@ -2735,6 +3198,7 @@ static void run_menu(void) {
 
 int main(void) {
 
+    // Show the menu and handle choices until the user chooses Exit.              
     run_menu();
 
     // Free everything before quitting (also frees the index and last results)
