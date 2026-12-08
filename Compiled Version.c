@@ -9,7 +9,7 @@
  * Sections Overview
  * 1. Constants, Structures, Globals, Prototypes
  * 2. Tokenizer & File Helpers ............... Radzi
- * 3. Inverted Undex ......................... Chloe
+ * 3. Inverted Index ......................... Chloe
  * 3b. Linked-List Index (Comparison Only) ... Everyone
  * 4. Memory Cleanup ......................... Sofea
  * 5. Loading and Building ................... Sofea
@@ -2264,9 +2264,9 @@ static void benchmark(void) {
 
     scoring_mode = saved_mode;
 
-    printf("\nQuery '%s' (%d term(s), %d run(s), %d document(s)\n", query, nterms, runs, collection.count);
-    printf("Indexed search : %.4f ms/query (%d matches, %d runs))\n", indexed_ms, matches_indexed, indexed_runs);
-    printf("Linear scan    : %.4f ms/query (%d matches, %d runs))\n", linear_ms, matches_linear, linear_runs);
+    printf("\nQuery '%s' (%d term(s), %d run(s), %d document(s))\n", query, nterms, runs, collection.count);
+    printf("Indexed search : %.4f ms/query (%d matches, %d runs)\n", indexed_ms, matches_indexed, indexed_runs);
+    printf("Linear scan    : %.4f ms/query (%d matches, %d runs)\n", linear_ms, matches_linear, linear_runs);
 
     if (indexed_ms > 0.0) {
         printf("Speed-up       : %.1fx\n", linear_ms / indexed_ms);
@@ -2294,7 +2294,7 @@ static void benchmark(void) {
                     printf("Verification    : PASS - document IDs and scores match.\n");
           }
           else {
-                  printf("Verification     : WARNING - search results differ!\n");
+                  printf("Verification         : WARNING - search results differ!\n");
           }
 
           free(indexed_results);
@@ -2965,9 +2965,9 @@ static void compare_index_structures(void) {
     printf("Memory (estimate)  : %.2f KB\n", hash_kb);
 
     printf("\nLinked-list structure\n");
-    printf(" Memory (estimate)  : %.2f KB\n", list_kb);
-    printf(" Time to build      : %.4f ms\n", list_build_ms);
-    printf(" (Memory counts only the lookup structure; the words and postings are shared)\n");
+    printf("Memory (estimate)  : %.2f KB\n", list_kb);
+    printf("Time to build      : %.4f ms\n", list_build_ms);
+    printf("(Memory counts only the lookup structure; the words and postings are shared)\n");
 
     printf("\nWord lookup (%d words spread along the list, average of many repetitions)\n", sample);
     printf("Hash table         : %.4f microseconds per lookup\n", hash_us);
