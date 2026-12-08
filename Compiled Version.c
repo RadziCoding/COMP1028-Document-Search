@@ -2287,14 +2287,14 @@ static void benchmark(void) {
 
           if (check_indexed_count < 0 || check_linear_count < 0)  {
 
-                    printf("Verification    : Could not run (out of memory).\n");
+                    printf("Verification   : Could not run (out of memory).\n");
           }
           else if (compare_results(indexed_results, check_indexed_count, linear_results, check_linear_count)) {
 
-                    printf("Verification    : PASS - document IDs and scores match.\n");
+                    printf("Verification   : PASS - document IDs and scores match.\n");
           }
           else {
-                  printf("Verification         : WARNING - search results differ!\n");
+                    printf("Verification   : WARNING - search results differ!\n");
           }
 
           free(indexed_results);
