@@ -1502,6 +1502,7 @@ static void write_index_stats(FILE *out) {
 static void write_doc_table(FILE *out, int all_docs) {
 
     fprintf(out, "\n%-5s %-30s %-12s %s\n", "ID", "File", "Total terms", "Unique terms");
+    fprintf(out, "-----------------------------------------------------------------------------------------------------\n");
 
     int limit = collection.count;
 
