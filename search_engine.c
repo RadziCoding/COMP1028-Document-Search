@@ -81,26 +81,30 @@ static const char *STOPWORDS[] = {
     "were", "will", "with", NULL
 };
 
+/* Display index statistics */
+
+static void write_index_stats(FILE *out) {
+
+    if (!index_built) {
+        fprintf(out, "Index not built yet.\n");
+        return;
+    }
+    fprintf(out, "Total terms: %d\n", idx.total_terms);
+    fprintf(out, "Unique terms: %ld\n", idx.unique_terms);
+    fprintf(out, "Posting entries: %ld\n", idx.total_postings);
+
+    if(idx.unique_terms > 0) {
+        fprintf(out, "Average postings per term: %.2f\n", (double)idx.total_postings / (double) idx.unique_terms);
+    }
+}
+
 static void write_stats(FILE *out, int all_docs){
     fprintf(out, "=== Collection statistics ===\n");
     fprintf(out, "Folder: %s\n", coll.folder);
     fprintf(out, "Documents: %d\n", coll.count);  
     fprintf(out, "Stopwords: %s\n", use_stopwords ? "removed" : "kept"); //ternary operator
     
-    if (index_built){// built first to collect them as the index hasnt been populated yet
-        fprintf(out, "Total terms: %ld\n", idx.total_terms);
-        fprintf(out, "Unique terms: %ld\n", idx.unique_terms);
-        fprintf(out,"Posting entries: %ld\n", idx.total_postings);
-    
-        if(idx.unique_terms > 0){
-         double average = (double)idx.total_postings / (double) idx.unique_terms; 
-
-        fprintf(out, "Average postings per term: %.2f\n", average);
-        }
-    
-    }else {
-        fprintf(out, "Index not built yet.\n");
-    }    
+write_index_stats(out);   
    
     fprintf(out, "\n%-5s %-30s %-12s %s\n","ID","File","Total terms","Unique terms");
      int lim = all_docs ? coll.count: 
