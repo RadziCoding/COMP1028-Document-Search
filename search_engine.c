@@ -89,7 +89,7 @@ static void write_index_stats(FILE *out) {
         fprintf(out, "Index not built yet.\n");
         return;
     }
-    fprintf(out, "Total terms: %d\n", idx.total_terms);
+    fprintf(out, "Total terms: %ld\n", idx.total_terms);
     fprintf(out, "Unique terms: %ld\n", idx.unique_terms);
     fprintf(out, "Posting entries: %ld\n", idx.total_postings);
 
@@ -98,13 +98,20 @@ static void write_index_stats(FILE *out) {
     }
 }
 
-static void write_stats(FILE *out, int all_docs){
+/* Display basic collection information */
+static void write_collection_stats(FILE *out){
     fprintf(out, "=== Collection statistics ===\n");
     fprintf(out, "Folder: %s\n", coll.folder);
     fprintf(out, "Documents: %d\n", coll.count);  
     fprintf(out, "Stopwords: %s\n", use_stopwords ? "removed" : "kept"); //ternary operator
-    
-write_index_stats(out);   
+}
+
+/* Combine collection and index statistics */
+static void write_stats(FILE *out, int all_docs){
+
+  write_collection_stats(out);
+  write_index_stats(out); 
+
    
     fprintf(out, "\n%-5s %-30s %-12s %s\n","ID","File","Total terms","Unique terms");
      int lim = all_docs ? coll.count: 
