@@ -106,6 +106,40 @@ static void write_collection_stats(FILE *out){
     fprintf(out, "Stopwords: %s\n", use_stopwords ? "removed" : "kept"); //ternary operator
 }
 
+/* Analyse the document collection */
+static void write_collection_analysis(FILE *out) {
+    fprintf(out, "\n=== Collection analysis ===\n");
+
+    if(coll.count > 0) {
+        long total_doc_terms = 0;
+        long total_doc_unique = 0;
+        int largest_doc = 0;
+
+        for (int i = 0; i < coll.count; i++) {
+            total_doc_terms += coll.docs[i].total_terms;
+            total_doc_unique += coll.docs[i].unique_terms;
+
+            if (coll.docs[i].total_terms > coll.docs[largest_doc].total_terms){
+                largest_doc = i;
+            }
+        }
+
+        if (total_doc_terms == 0) {
+            fprintf(out, "Largest document: all documents are empty.\n");
+        } else {
+            fprintf(out, "Largest document: %s (%ld terms)\n", coll.docs[largest_doc].filename, coll.docs[largest_doc].total_terms);
+        }
+        fprintf(out, "Average terms per document: %.2f\n", (double)total_doc_terms / coll.count);
+        fprintf(out, "Average unique terms per document: %.2f\n", (double)total_doc_unique / coll.count);
+        if (total_doc_terms > 0){
+            double density = 100.0 * total_doc_unique / total_doc_terms;
+
+            fprintf(out, "Vocabulary density: %.2f%%\n", density);
+        }
+    }
+}
+
+
 /* Combine collection and index statistics */
 static void write_stats(FILE *out, int all_docs){
 
@@ -126,44 +160,8 @@ static void write_stats(FILE *out, int all_docs){
       if (lim < coll.count){
                 fprintf(out,"...(%d more; full list is in the saved report)\n", coll.count - lim);
             }
-    //changes being implemented 
-    // Average total terms per document 
-    // Average unique terms per document 
-    // The largest document by total count 
 
-    fprintf(out, "\n=== Collection analysis ===\n");
-
-    if (coll.count > 0) {
-        long total_doc_terms = 0;
-        long total_doc_unique = 0;
-        int largest_doc = 0;
-
-        for (int i = 0; i < coll.count; i++){
-            total_doc_terms += coll.docs[i].total_terms;
-            total_doc_unique += coll.docs[i].unique_terms;
-
-              if (coll.docs[i].total_terms > coll.docs[largest_doc].total_terms) {
-            largest_doc = i;
-            }
-        }
-            //print the largest document for checking all douments 
-        if (total_doc_terms == 0){
-                fprintf(out, "Largest document: all documnets are empty.\n");
-            }else{
-              fprintf(out, "Largest document: %s (%ld terms)\n", 
-                coll.docs[largest_doc].filename,coll.docs[largest_doc].total_terms);    
-            }
-
-        fprintf(out, "Average terms per document: %.2f\n", (double)total_doc_terms / coll.count);
-        fprintf(out, "Average unique terms per document: %.2f\n",(double)total_doc_unique / coll.count);
-      // change 2
-    // Vocubulary density     
-    if(total_doc_terms > 0){
-        double density = 100.0 * total_doc_unique / total_doc_terms;
-
-        fprintf(out, "Vocabulary density: %.2f%%\n", density);
-    }   
-    }  
+    write_collection_analysis(out); 
 }
 
 //checks if documents have been uploaded; calls write_stats
