@@ -1,11 +1,17 @@
 // My part: memory cleanup
 // add #include <sys/stat.h> for stat() and S_ISREG() functions
+#include <sys/stat.h>
+
+static void free_index(void);
+static void clear_last_results(void);
+static void build_index(void);
+
 //-----MEMORY CLEANUP-----
 // free the whole index: every word, its list of documents, and the word itself
 
 static void free_index(void) {
     for (int i = 0; i < HASH_SIZE; i++) {
-        Term *t = idx.buckets[i];
+        Term *t = g_index.buckets[i];
         while (t) {
             Term *next_term = t->next; // remember next word first
             Posting *p = t->head;
@@ -19,19 +25,19 @@ static void free_index(void) {
             t = next_term;
             
         }
-        idx.buckets[i] = NULL; // bucket is now empty
+        g_index.buckets[i] = NULL; // bucket is now empty
     }
-    idx.unique_terms = idx.total_postings = idx.total_terms = 0;
+    g_index.unique_terms = g_index.total_postings = g_index.total_terms = 0;
     index_built = 0; // searching is blocked
 }
 
 
 // free the collection of documents and reset its state
 static void free_collection(void) {
-    free(coll.docs); 
-    coll.docs = NULL;
-    coll.count = coll.capacity = 0;
-    coll.folder[0] = '\0'; // clear the folder name
+    free(collection.docs); 
+    collection.docs = NULL;
+    collection.count = collection.capacity = 0;
+    collection.folder[0] = '\0'; // clear the folder name
     
 }
 
@@ -107,7 +113,7 @@ static void load_collection(void) {
     DIR *d = opendir(folder);
     if (!d) {
         printf(" Cannot open folder '%s'.\n", folder);
-        printf(" %s\n", coll.count ? "Previous collection kept." : "");
+        printf(" %s\n", collection.count ? "Previous collection kept." : "");
         return;
     }
     
@@ -160,7 +166,7 @@ static void load_collection(void) {
 
     if (count == 0) {
         printf(" No .txt files found in '%s'.\n", folder);
-        printf(" %s\n", coll.count ? "Previous collection kept." : "");
+        printf(" %s\n", collection.count ? "Previous collection kept." : "");
         free(docs);
         return;
     }
@@ -175,10 +181,10 @@ static void load_collection(void) {
     free_index();
     free_collection();
     clear_last_results();
-    coll.docs = docs;
-    coll.count = count;
-    coll.capacity = capacity;
-    snprintf(coll.folder, sizeof coll.folder, "%s", folder);
+    collection.docs = docs;
+    collection.count = count;
+    collection.capacity = capacity;
+    snprintf(collection.folder, sizeof collection.folder, "%s", folder);
 
     printf(" Found %d .txt document(s) in '%s'.\n", count, folder);
     if (skip_long) {
@@ -187,7 +193,7 @@ static void load_collection(void) {
     if (skip_notfile) {
         printf(" Warning: %d file(s) skipped because they are not regular files.\n", skip_notfile);
     }
-    if (coll.count == 0) {
+    if (collection.count == 0) {
         printf(" Warning: collection is empty.\n");
     } else { 
         printf(" Now choose 'Build Index'.\n");
@@ -199,7 +205,7 @@ static void load_collection(void) {
 // build the index from the loaded collection of documents
 
 static void build_index(void){
-    if(coll.count == 0){
+    if(collection.count == 0){
         printf(" Load a collection first.\n");
         return;
     }
@@ -212,8 +218,8 @@ static void build_index(void){
     int empty = 0;
     size_t word_bytes = 0; // for the memory usage report
     
-    for (int i = 0; i < coll.count; i++){
-        Document *doc = &coll.docs[i];
+    for (int i = 0; i < collection.count; i++){
+        Document *doc = &collection.docs[i];
         doc->total_terms = doc->unique_terms = 0;
         
         long len;
@@ -249,7 +255,7 @@ static void build_index(void){
             }
 
             doc->total_terms++;
-            idx.total_terms++;
+            g_index.total_terms++;
 
         }
         free(text);
@@ -261,13 +267,13 @@ static void build_index(void){
     index_built = 1;
     double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
     
-    double mem_kb = ((double)sizeof idx.buckets + (double)idx.unique_terms * sizeof(Term) + (double)word_bytes + (double)idx.total_postings * sizeof(Posting)) / 1024.0;
+    double mem_kb = ((double)sizeof g_index.buckets + (double)g_index.unique_terms * sizeof(Term) + (double)word_bytes + (double)g_index.total_postings * sizeof(Posting)) / 1024.0;
     
 
     printf(" Index built in %.4f s\n", secs);
-    printf("  Documents  : %d (%d skipped, %d empty)\n", coll.count, skipped, empty);
-    printf("  Total terms: %ld\n", idx.total_terms);
-    printf("  Unique terms: %ld\n", idx.unique_terms);
-    printf("  Postings   : %ld\n", idx.total_postings);
+    printf("  Documents  : %d (%d skipped, %d empty)\n", collection.count, skipped, empty);
+    printf("  Total terms: %ld\n", g_index.total_terms);
+    printf("  Unique terms: %ld\n", g_index.unique_terms);
+    printf("  Postings   : %ld\n", g_index.total_postings);
     printf("  Memory used: %.2f KB\n", mem_kb);
 }
