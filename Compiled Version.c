@@ -1511,7 +1511,7 @@ static void do_search(void) {
     printf("\nNormalised query terms: ");
 
     for (int i = 0; i < term_count; i++) {
-        printf(" %s", query_terms[i]);
+        printf("%s", query_terms[i]);
     }
 
     printf("\n");
