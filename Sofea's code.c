@@ -39,16 +39,7 @@ static void free_index(void) {
 }
 
 
-// free the collection of documents and reset its state
-static void free_collection(void) {
-    free(collection.docs); 
-    collection.docs = NULL;
-    collection.count = collection.capacity = 0;
-    collection.folder[0] = '\0'; // clear the folder name
-    
-}
-
-// forget the last search so the report cannot show old results
+// forget the results of last search
 static void clear_last_results(void) {
     free(last_results);
     last_results = NULL;
@@ -56,6 +47,18 @@ static void clear_last_results(void) {
     last_nterms = 0;
     last_query[0] = '\0';
 }
+
+// free the collection of documents and reset its state
+static void free_collection(void) {
+    free_index();
+    clear_last_results();
+    free(collection.docs); 
+    collection.docs = NULL;
+    collection.count = collection.capacity = 0;
+    collection.folder[0] = '\0'; // clear the folder name
+    
+}
+
 
 //-----LOADING AND BUILDING-----
 // sort file names the way a person would: 1, 2, 10 (not 1, 10, 2)
