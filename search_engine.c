@@ -139,19 +139,12 @@ static void write_collection_analysis(FILE *out) {
     }
 }
 
-
-/* Combine collection and index statistics */
-static void write_stats(FILE *out, int all_docs){
-
-  write_collection_stats(out);
-  write_index_stats(out); 
-
-   
+/* Display document information */
+static void write_doc_table(FILE *out, int all_docs) {
     fprintf(out, "\n%-5s %-30s %-12s %s\n","ID","File","Total terms","Unique terms");
-     int lim = all_docs ? coll.count: 
-        (coll.count < 20 ? coll.count : 20);   //all docs = 0 then 20; all docs = 1 then 35     
-         
-        for (int i = 0; i < lim; i++){ 
+     int lim = all_docs ? coll.count: (coll.count < 20 ? coll.count : 20); //all docs = 0, dsplay upto 20; all docs = 1 then all documents
+
+     for (int i = 0; i < lim; i++){ 
             fprintf(out, "%-5d %-30.30s %-12ld %ld\n", coll.docs[i].id, 
                 coll.docs[i].filename,coll.docs[i].total_terms,coll.docs[i].unique_terms);
             
@@ -160,8 +153,14 @@ static void write_stats(FILE *out, int all_docs){
       if (lim < coll.count){
                 fprintf(out,"...(%d more; full list is in the saved report)\n", coll.count - lim);
             }
+}
+/* Combine collection and index statistics */
+static void write_stats(FILE *out, int all_docs){
 
-    write_collection_analysis(out); 
+  write_collection_stats(out);
+  write_index_stats(out);
+  write_doc_table(out, all_docs);
+  write_collection_analysis(out); 
 }
 
 //checks if documents have been uploaded; calls write_stats
