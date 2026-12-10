@@ -2567,19 +2567,25 @@ static int score_one_query(const char *text, int k, const char *rel_flag, int to
 
     score->nterms = parse_query(text, terms);
 
-    clock_t start = clock();
-
+    // Search once to get the ranking (this run is not timed)      
     if (score->nterms > 0) {
         results = search_index(terms, score->nterms, &count);
     }
-
-    clock_t end = clock();
 
     if (count < 0) {
         return 0;
     }
 
-    score->ms = 1000.0 * (double)(end - start) / CLOCKS_PER_SEC;
+    // Time the search separately. 
+    // One search takes only microseconds, which clock() cannot measure (it would give 0), so the search is repeated until at least 5 ms have passed and the average time of one search is used.      
+    score->ms = 0.0;
+
+    if (score->nterms > 0) {
+        int timed_matches = 0;
+        int timed_runs = 0;
+
+        score->ms = time_search(1, NULL, terms, score->nterms, 1, 5.0, &timed_matches, &timed_runs);
+    }      
 
     measure_ranking(results, count, k, rel_flag, &score->hits, &score->rr);
     free(results);
