@@ -9,26 +9,33 @@ static void build_index(void);
 //-----MEMORY CLEANUP-----
 // free the whole index: every word, its list of documents, and the word itself
 
-static void free_index(void) {
-    for (int i = 0; i < HASH_SIZE; i++) {
-        Term *t = g_index.buckets[i];
-        while (t) {
-            Term *next_term = t->next; // remember next word first
-            Posting *p = t->head;
-            while (p) {
-                Posting *next_post = p->next; // remember next posting first
-                free(p);
-                p = next_post;
-            } 
-            free(t->word);
-            free(t);
-            t = next_term;
-            
+static void free_index_struct(Index *ix) {
+    for (int b = 0; b < HASH_SIZE; b++) {
+        Term *term = ix->buckets[b];
+        while (term != NULL) {
+            Posting *posting = term->head; // free the posting list of this word
+            while (posting != NULL) {
+                Posting *next_posting = posting->next; // Remember the next node before freeing this one
+                free(posting); // memory must not be touched after free()
+                posting = next_posting;
+            }
+            Term *next_term = term->next; // free the word and the term itself
+
+            free(term->word);
+            free(term);
+            term = next_term;
         }
-        g_index.buckets[i] = NULL; // bucket is now empty
-    }
-    g_index.unique_terms = g_index.total_postings = g_index.total_terms = 0;
-    index_built = 0; // searching is blocked
+        ix->buckets[b] = NULL;
+    } 
+    ix->unique_terms = 0;
+    ix->total_postings = 0;
+    ix->total_terms = 0;
+}
+
+//free the global index and mark it as "not built"
+static void free_index(void) {
+    free_index_struct(&g_index);
+    index_built = 0;
 }
 
 
