@@ -1,5 +1,5 @@
 // My part: memory cleanup
-// add #include <sys/stat.h> for stat() and S_ISREG() functions
+// sys/stat.h for stat() and S_ISREG() functions
 #include <sys/stat.h>
 
 static void free_index(void);
@@ -48,7 +48,7 @@ static void clear_last_results(void) {
     last_query[0] = '\0';
 }
 
-// free the collection of documents and reset its state
+// free the collection of documents, the index and the last search results
 static void free_collection(void) {
     free_index();
     clear_last_results();
@@ -56,7 +56,6 @@ static void free_collection(void) {
     collection.docs = NULL;
     collection.count = collection.capacity = 0;
     collection.folder[0] = '\0'; // clear the folder name
-    
 }
 
 
@@ -98,8 +97,27 @@ static int cmp_docs_by_name(const void *a, const void *b) {
     return strcmp(x, y); // still equal? use strcmp
 }
 
+// remove trailing spaces and slashes from a folder path 
+static void clean_folder_path(char *folder) {
+    size_t len = strlen(folder);
+
+    while (len > 0 && isspace((unsigned char)folder[len - 1])) {
+        folder[len - 1] = '\0';
+        len--;
+    }
+
+    while (len > 1 && (folder[len - 1] == '/' || folder[len - 1] == '\\')) {
+        // keep the slash in a drive root like "C:\"
+        if (len == 3 && isalpha((unsigned char)folder[0]) && folder[1] == ':') {
+            break;
+        }
+        folder[len - 1] = '\0';
+        len--;
+    }
+}
+
 /* ask for a folder, find all real files with .txt extension, sort them and give them IDs
-   the old documents are only replaced if the new folder loads successfully*/
+   the old documents are only replaced if the new folder loads successfully */
 static void load_collection(void) {
     char folder[512];
     if (!read_line("Enter folder path containing .txt files: ", folder, sizeof folder)){
@@ -108,14 +126,9 @@ static void load_collection(void) {
     
     //remove unnecessary trailing spaces and slashes
     //example: "C:\Users\Documents\MyFolder\  " becomes "C:\Users\Documents\MyFolder"
-    size_t len = strlen(folder);
-    while (len > 0 && isspace((unsigned char)folder[len - 1])) {
-        folder[--len] = '\0';
-    }
-    while (len > 1 && (folder[len - 1] == '/' || folder[len - 1] == '\\')) {
-        folder[--len] = '\0';
-    }
-    if (len == 0) {
+    clean_folder_path(folder);
+
+    if (folder[0] == '\0') {
         printf(" Folder path cannot be empty.\n");
         return;
     }
@@ -210,10 +223,7 @@ static void load_collection(void) {
     }
 }
 
-
-
 // build the index from the loaded collection of documents
-
 static void build_index(void){
     if(collection.count == 0){
         printf(" Load a collection first.\n");
