@@ -1,18 +1,22 @@
+// GTK library and function declarations required bu GUI
 #include <gtk/gtk.h>
 typedef void (*PageNavigateFunc) (const char *page, gpointer user_data);
 
 GtkWidget *pages_create(void);
+
 void pages_show_page(const char *page);
 
 GtkWidget *sidebar_create(PageNavigateFunc navigate, gpointer user_data);
 
 void styles_apply(GtkWidget *window);
 
+// Page navigation callback
 static void on_page_selected(const char *page, gpointer user_data){
   (void)user_data;
   pages_show_page(page);
 }
 
+// Main window 
 static void activate(GtkApplication *app, gpointer user_data){
   (void)user_data;
 
@@ -21,33 +25,42 @@ static void activate(GtkApplication *app, gpointer user_data){
   gtk_window_set_default_size(GTK_WINDOW(window), 1180, 760);
   gtk_window_set_position(GTK_WINDOW(window), GTK_WIN_POS_CENTER);
 
+// Applies the application's visual theme and CSS styling 
   styles_apply(window);
 
+// Creates the main horizontal layout to hold the sidebar and page content 
   GtkWidget *layout = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
   gtk_container_add(GTK_CONTAINER(window), layout);
 
+  // Creates the navigation sidebar and connects it to the page selection callback 
   GtkWidget *sidebar = sidebar_create(on_page_selected, NULL);
   gtk_box_pack_start(GTK_BOX(layout), sidebar, FALSE, FALSE, 0);
 
+  // Create the main content area where the selected page is displayed
   GtkWidget *pages = pages_create();
   gtk_box_pack_start(GTK_BOX(layout), pages, TRUE, TRUE, 0);
 
+  // Displays the completed application window and all its child widgets 
   gtk_widget_show_all(window);
 } 
 
-int main(int argc, char **argv){
+int main(int argc, char **argv /* Creates the GTK application with a unique application identifier */){
   GtkApplication *app = gtk_application_new("com.comp1028.documentretrieval",G_APPLICATION_DEFAULT_FLAGS);
 
+// Connects the application activation siganl to the main window setup function
   g_signal_connect(app, "activate", G_CALLBACK(activate), NULL);
+// Starts the GTK event loop and handles application events 
   int status = g_application_run(G_APPLICATION(app), argc, argv);
+// Releases the app after execution is done
   g_object_unref(app);
   return status;
 }
 
+// Page management 
 static GtkWidget *page_title;
 static GtkWidget *page_description;
 static GtkWidget *page_tag;
-
+ //Sets default content before checking which page ahs been selected 
 void pages_show_page(const char *page){
   const char *title = "DOCUMENT RETRIEVAL";
   const char *description = "Your document retrieval workspace";
@@ -74,6 +87,7 @@ void pages_show_page(const char *page){
     title = "Settings";
     description = "Configure retrieval mode and result preferences";
     }
+  // Updates the visible labels with the content of the selected pages 
   gtk_label_set_text(GTK_LABEL(page_title), title);
   gtk_label_set_text(GTK_LABEL(page_description), description);
   gtk_label_set_text(GTK_LABEL(page_tag), page);
@@ -82,7 +96,8 @@ void pages_show_page(const char *page){
 GtkWidget *pages_create(void) {
   GtkWidget *workspace = gtk_box_new(GTK_ORIENTATION_VERTICAL, 18);
   gtk_container_set_border_width(GTK_CONTAINER(workspace),34);
-  
+
+// Creates the vertical workspace container for the page components 
   page_tag = gtk_label_new("Home");
   gtk_box_pack_start(GTK_BOX(workspace), page_tag, FALSE, FALSE, 0);
   page_title = gtk_label_new("Document Retrieval");
