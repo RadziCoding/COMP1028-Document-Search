@@ -42,6 +42,7 @@
 #define NAME_LEN 256        // Longest file name
 #define PATH_LEN 1024       // Longest file path
 #define LINE_LEN 4096       // Size of the buffer used to read one line
+#define MAX_SCAN_DEPTH 5    // How many levels of sub-folders are searched for .txt files
 
 /* ------------------------------------
         SECTION 1: Data Structures
@@ -101,6 +102,16 @@ typedef struct ListEntry {
      int doc_freq;                 // number of documents that contain the word
      struct ListEntry *next;       // next word in the list
 } ListEntry;
+
+// Running totals while the folder tree is scanned 
+typedef struct {
+    Document *docs;
+    int count;
+    int capacity;
+    int skip_long;
+    int skip_notfile;
+} ScanState;
+
 /* ------------------------------------
         SECTION 1: Global Variables
    ------------------------------------ */
@@ -776,80 +787,141 @@ static int grow_docs(Document **docs, int *capacity) {
     return 1;
 }
 
+/* Scan one folder (and, up to MAX_SCAN_DEPTH levels, its sub-folders) for .txt files.
+   'root' is the folder the user typed; 'rel_dir' is the sub-folder being scanned, relative to root ("" for root itself).
+   Each document's filename is its path relative to root (e.g. "athletics/001.txt"), so files with the same name in different sub-folders stay distinct.
+   Returns 1 on success, 0 on failure (the root cannot be opened, or out of memory). */
 
-/* List the .txt files in a folder into a new array of Documents.
-   Returns 1 on success (the count may be 0), 0 on failure.
-   The caller must free(*out_docs). */
-static int find_txt_files(const char *folder, Document **out_docs, int *out_count) {
+static int scan_folder(const char *root, const char *rel_dir, int depth, ScanState *st) {
 
-    DIR *dir = opendir(folder);
+    char dir_path[PATH_LEN];
 
-    if (dir == NULL) {
-        printf("Cannot open folder '%s'.\n", folder);
-        return 0;
+    if (rel_dir[0] == '\0') {
+        snprintf(dir_path, sizeof dir_path, "%s", root);
+    }
+    else {
+        snprintf(dir_path, sizeof dir_path, "%s/%s", root, rel_dir);
     }
 
-    Document *docs = NULL;
-    int count = 0;
-    int capacity = 0;
-    int skip_long = 0;
-    int skip_notfile = 0;
+    DIR *dir = opendir(dir_path);
+
+    if (dir == NULL) {
+
+        if (depth == 0) {
+            printf("Cannot open folder '%s'.\n", root);
+            return 0;
+        }
+
+        return 1;       // an unreadable sub-folder is simply skipped
+    }
 
     struct dirent *entry;
 
     while ((entry = readdir(dir)) != NULL) {
 
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+            continue;
+        }
+
+        // Name relative to the root folder, and full path.
+        // If either is too long to store, the entry is skipped (counted if it is a .txt file).
+        char rel[NAME_LEN];
+        char path[PATH_LEN];
+        int rel_len;
+        int path_len;
+
+        if (rel_dir[0] == '\0') {
+            rel_len = snprintf(rel, sizeof rel, "%s", entry->d_name);
+        }
+        else {
+            rel_len = snprintf(rel, sizeof rel, "%s/%s", rel_dir, entry->d_name);
+        }
+
+        path_len = (rel_len >= 0 && rel_len < (int)sizeof rel) ? snprintf(path, sizeof path, "%s/%s", root, rel) : -1;
+
+        if (path_len < 0 || path_len >= (int)sizeof path) {
+
+            if (has_txt_extension(entry->d_name)) {
+                st->skip_long++;
+            }
+
+            continue;
+        }
+
+        struct stat info;
+
+        if (stat(path, &info) != 0) {
+
+            if (has_txt_extension(entry->d_name)) {
+                st->skip_notfile++;
+            }
+
+            continue;
+        }
+
+        // A sub-folder: look inside it too
+        if (S_ISDIR(info.st_mode)) {
+
+            if (depth < MAX_SCAN_DEPTH && !scan_folder(root, rel, depth + 1, st)) {
+                closedir(dir);
+                return 0;
+            }
+
+            continue;
+        }
+
         if (!has_txt_extension(entry->d_name)) {
             continue;
         }
 
-        if (strlen(entry->d_name) >= NAME_LEN) {
-            skip_long++;
+        if (!S_ISREG(info.st_mode)) {
+            st->skip_notfile++;
             continue;
         }
 
-        // Full path = folder + "/" + file name
-        char path[PATH_LEN];
-
-        snprintf(path, sizeof path, "%s/%s", folder, entry->d_name);
-
-        // Make sure it is a normal file (not a sub-folder named "x.txt")
-        struct stat st;
-
-        if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
-            skip_notfile++;
-            continue;
-        }
-
-        if (count >= capacity && !grow_docs(&docs, &capacity)) {
+        if (st->count >= st->capacity && !grow_docs(&st->docs, &st->capacity)) {
             printf("Out of memory.\n");
-            free(docs);
             closedir(dir);
             return 0;
         }
 
         // Fill in the new Document (its ID is set later, after sorting)
-        Document *doc = &docs[count];
+        Document *doc = &st->docs[st->count];
 
         memset(doc, 0, sizeof *doc);
-        snprintf(doc->filename, sizeof doc->filename, "%s", entry->d_name);
+        snprintf(doc->filename, sizeof doc->filename, "%s", rel);
         snprintf(doc->path, sizeof doc->path, "%s", path);
 
-        count++;
+        st->count++;
     }
 
     closedir(dir);
 
-    if (skip_long > 0) {
-        printf("Warning: %d file(s) skipped because the name is too long.\n", skip_long);
+    return 1;
+}
+
+/* List the .txt files in a folder AND its sub-folders into a new array of Documents.
+   Returns 1 on success (the count may be 0), 0 on failure.
+   The caller must free(*out_docs). */
+static int find_txt_files(const char *folder, Document **out_docs, int *out_count) {
+
+    ScanState st = {0};
+
+    if (!scan_folder(folder, "", 0, &st)) {
+        free(st.docs);
+        return 0;
     }
 
-    if (skip_notfile > 0) {
-        printf("Warning: %d file(s) skipped because they are not regular files.\n", skip_notfile);
+    if (st.skip_long > 0) {
+        printf("Warning: %d file(s) skipped because the name is too long.\n", st.skip_long);
     }
 
-    *out_docs = docs;
-    *out_count = count;
+    if (st.skip_notfile > 0) {
+        printf("Warning: %d file(s) skipped because they are not regular files.\n", st.skip_notfile);
+    }
+
+    *out_docs = st.docs;
+    *out_count = st.count;
 
     return 1;
 }
@@ -912,7 +984,7 @@ static void load_collection(void) {
     collection.capacity = count;
     snprintf(collection.folder, sizeof collection.folder, "%s", folder);
 
-    printf("Found %d .txt document(s) in '%s'.\n", count, folder);
+    printf("Found %d .txt document(s) in '%s' (including sub-folders).\n", count, folder);
     printf("\nNow choose 'Build Index'.\n");
 }
 
@@ -1774,11 +1846,21 @@ static int read_document_table(FILE *f, int ndocs) {
 
         snprintf(folder, sizeof folder, "%s", collection.docs[0].path);
 
-        char *slash = strrchr(folder, '/');
+        // The path ends with "/<filename>" (the filename may itself contain sub-folders): cut that part off to get the root folder
+        size_t path_len = strlen(folder);
+        size_t name_len = strlen(collection.docs[0].filename);
 
-        if (slash != NULL) {
-            *slash = '\0';
+        if (path_len > name_len + 1 && folder[path_len - name_len - 1] == '/' && strcmp(folder + path_len - name_len, collection.docs[0].filename) == 0) {
+            folder[path_len - name_len - 1] = '\0';
         }
+        else {      
+
+            char *slash = strrchr(folder, '/');
+
+            if (slash != NULL) {
+                *slash = '\0';
+             }
+         } 
 
         snprintf(collection.folder, sizeof collection.folder, "%.511s", folder);
     }
@@ -1974,6 +2056,68 @@ static int read_index_body(FILE *f, int ndocs) {
     return 1;
 }
 
+/* How many documents could NOT be opened if the collection lived in 'folder'?
+   (each document is looked for at folder/<filename>) */
+static int count_unreadable_under(const char *folder) {
+
+    int unreadable = 0;
+    char path[PATH_LEN];
+
+    for (int i = 0; i < collection.count; i++) {
+
+        snprintf(path, sizeof path, "%s/%s", folder, collection.docs[i].filename);
+
+        FILE *f = fopen(path, "rb");
+
+        if (f == NULL) {
+            unreadable++;
+        }
+        else {
+            fclose(f);
+        }
+    }
+
+    return unreadable;
+}
+
+/* The saved paths do not work on this computer: ask where the documents are now and re-point every document there.
+   The change is only kept if it makes more documents readable. */
+static void relink_documents(void) {
+
+    char folder[512];
+
+    if (!read_line("Enter the folder that holds the documents now (Enter to skip): ", folder, sizeof folder)) {
+        return;
+    }
+
+    clean_folder_path(folder);
+
+    if (folder[0] == '\0') {
+        return;
+    }
+
+    int before = count_unreadable_docs();
+    int after = count_unreadable_under(folder);
+
+    if (after >= before) {
+        printf("Could not find the documents in '%s' - paths left unchanged.\n", folder);
+        return;
+    }
+
+    for (int i = 0; i < collection.count; i++) {
+        snprintf(collection.docs[i].path, sizeof collection.docs[i].path, "%s/%s", folder, collection.docs[i].filename);
+    }
+
+    snprintf(collection.folder, sizeof collection.folder, "%s", folder);
+
+    if (after == 0) {
+        printf("All %d document(s) found in '%s'.\n", collection.count, folder);
+    }
+    else {
+        printf("Warning: %d of %d document file(s) are still missing in '%s'.\n", after, collection.count, folder);
+    }
+}
+
 /* Load index.dat.
    The new data is read into empty structures. The old collection and index
    are only thrown away if the whole file is valid. */
@@ -2039,7 +2183,8 @@ static void load_index(void) {
         if (unreadable > 0) {
             printf("Warning: %d of %d document file(s) cannot be opened at their saved paths.\n", unreadable, collection.count);
             printf("Searching still works, but 'View document' and the benchmark need the original files.\n");
-            printf("Run the program from the folder you used when the index was saved.\n");
+            printf("Run the program from the folder you used when the index was saved or point it to the documents now: \n");
+            relink_documents();
           }
     } 
     else {
