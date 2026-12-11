@@ -65,6 +65,8 @@ static int index_built = 0;
 static int use_stopwords = 1;
 static int scoring_mode = 1;
 static int top_k = 10;
+static int last_scoring_mode = 1;
+static int last_top_k = 10;
 
 /* Last search kept for save_report */
 static char last_query[LINE_LEN] = "";
@@ -198,9 +200,10 @@ static void save_report(void){
     }
 
     else{
-        fprintf(f, "Query: %s\nScoring: %s\n", last_query, scoring_mode == 2 ? "TF-IDF" : "term frequency");
+        fprintf(f, "Query: %s\n", last_query);
+        fprintf(f, "Scoring: %s\n", last_scoring_mode == 2 ? "TF-IDF" : "term frequency");
         
-        print_results(f, last_terms, last_nterms,last_results, last_count, top_k);
+        print_results(f, last_terms, last_nterms,last_results, last_count, last_top_k);
     }
     //checks for writing error.
     if (ferror(f)){
