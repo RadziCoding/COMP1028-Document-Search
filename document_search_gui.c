@@ -3265,6 +3265,11 @@ static GtkWidget *page_content;
 // Removes the existing widgets from the dynamic page content area
 static void clear_page_content(void) {
    GList *childern = gtk_container_get_children(GTK_CONTAINER(page_content));
+   
+   for (Glist *item = children; item != NULL; item = item ->next){
+             gtk_widget_destroy(GTK_WIDGET(item->data));
+   } 
+   g_list_free(children);
 }
 
 for ()
