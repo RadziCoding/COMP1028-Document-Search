@@ -91,12 +91,12 @@ static void write_index_stats(FILE *out) {
         fprintf(out, "Index not built yet.\n");
         return;
     }
-    fprintf(out, "Total terms: %ld\n", idx.total_terms);
-    fprintf(out, "Unique terms: %ld\n", idx.unique_terms);
-    fprintf(out, "Posting entries: %ld\n", idx.total_postings);
+    fprintf(out, "Total terms: %ld\n", g_index.total_terms);
+    fprintf(out, "Unique terms: %ld\n", g_index.unique_terms);
+    fprintf(out, "Posting entries: %ld\n", g_index.total_postings);
 
-    if(idx.unique_terms > 0) {
-        fprintf(out, "Average postings per term: %.2f\n", (double)idx.total_postings / (double) idx.unique_terms);
+    if(g_index.unique_terms > 0) {
+        fprintf(out, "Average postings per term: %.2f\n", (double)g_index.total_postings / (double) g_index.unique_terms);
     }
 }
 
