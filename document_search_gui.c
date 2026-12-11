@@ -3197,18 +3197,7 @@ static void run_menu(void) {
     } while (choice != 0);
 }
 
-int main(void) {
-
-    // Show the menu and handle choices until the user chooses Exit.              
-    run_menu();
-
-    // Free everything before quitting (also frees the index and last results)
-    free_collection();
-
-    return 0;
-}
-
-// GTK library and function declarations required by the GUI
+//GTK library and function declarations required by the GUI
 #include <gtk/gtk.h>
 typedef void (*PageNavigateFunc) (const char *page, gpointer user_data);
 
