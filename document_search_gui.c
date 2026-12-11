@@ -3259,6 +3259,15 @@ int main(int argc, char **argv /* Creates the GTK application with a unique appl
 static GtkWidget *page_title;
 static GtkWidget *page_description;
 static GtkWidget *page_tag;
+static GtkWidget *workspace;
+static GtkWidget *page_content;
+
+// Removes the existing widgets from the dynamic page content area
+static void clear_page_content(void) {
+   GList *childern = gtk_container_get_children(GTK_CONTAINER(page_content));
+}
+
+for ()
  //Sets default content before checking which page ahs been selected 
 void pages_show_page(const char *page){
   const char *title = "DOCUMENT RETRIEVAL";
@@ -3293,7 +3302,7 @@ void pages_show_page(const char *page){
 }
 // Creates the vertical workspace container for the page components 
 GtkWidget *pages_create(void) {
-  GtkWidget *workspace = gtk_box_new(GTK_ORIENTATION_VERTICAL, 18);
+  workspace = gtk_box_new(GTK_ORIENTATION_VERTICAL, 18);
   gtk_container_set_border_width(GTK_CONTAINER(workspace),34);
 
 // Creates the vertical workspace container for the page components 
@@ -3316,7 +3325,11 @@ GtkWidget *pages_create(void) {
 // Adds a horizontal separtor btw the page intro and workspace 
   GtkWidget *rule = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
   gtk_box_pack_start(GTK_BOX(workspace), rule, FALSE, FALSE, 4);
-
+          
+// Container for page-specific controls and results
+page_content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+gtk_box_pack_start(GTK_BOX(workspace), page_content, TRUE, TRUE, 8);
+          
 // page related controls and results 
   GtkWidget *placeholder = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
   gtk_container_set_border_width(GTK_CONTAINER(placeholder), 22);
@@ -3335,7 +3348,7 @@ GtkWidget *pages_create(void) {
   gtk_style_context_add_class(gtk_widget_get_style_context(note), "body-copy");
   gtk_box_pack_start(GTK_BOX(placeholder), note, FALSE, FALSE, 0);
 
-  gtk_box_pack_start(GTK_BOX(workspace), placeholder, FALSE, FALSE, 8);
+  gtk_box_pack_start(GTK_BOX(page_content), placeholder, FALSE, FALSE, 8);
 // Sets Home as default page when app launches initially
   pages_show_page("Home");
   return workspace; // completed work is returned to main app window 
