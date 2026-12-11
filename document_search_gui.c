@@ -854,6 +854,46 @@ static int find_txt_files(const char *folder, Document **out_docs, int *out_coun
     return 1;
 }
 
+// Loads documents from a folder selected by the user.
+// Returns the number of documents loaded, or 0 if loading fails.
+static int load_collection_from_folder(const char *folder_path){
+
+char folder[512];
+snprintf(folder, sizeof folder, "%s", folder_path);
+
+clean_folder_path(folder);
+
+if (folder[0] == '\0') {
+          return 0;
+}
+
+Document *docs = NULL;
+int count = 0;
+if(!find_txt_files(folder, &docs, &count)){
+          return 0;
+}
+
+if (count == 0) {
+          free(docs);
+          return 0;
+}
+
+qsort(docs, (size_t)count, sizeof *docs, cmp_docs_by_name);
+
+for (int i = 0; i < count; i++){
+          docs[i].id = i;
+}
+
+free_collection();
+
+collection.docs = docs;
+collection.count = count; 
+collection.capacity = count;
+
+snprint(collection.folder, sizeof collection.folder, "%s", folder);
+
+return count;
+}
 
 /* Ask for a folder and load its .txt files.
    If loading fails, the previous collection is kept. */
@@ -3195,7 +3235,7 @@ static void run_menu(void) {
         }
 
     } while (choice != 0);
-}
+}  
 
 //GTK library and function declarations required by the GUI
 #include <gtk/gtk.h>
@@ -3213,6 +3253,35 @@ void styles_apply(GtkWidget *window);
 static void on_page_selected(const char *page, gpointer user_data){
   (void)user_data;
   pages_show_page(page);
+}
+//Opens a folder chooser and loads the selected document collection 
+static void on_choose_folder_clicked(GtkButton *button, gpointer user_data) {
+          (void)user_data;
+// gets main app window 
+  GtkWidget *parent = gtk_widget_get_toplevel(GTK_WIDGET(button));
+
+// Creates the folder selection dialog  
+          GtkWidget *dialog = gtk_file_chooser_dialog_new("Select Document Folder", GTK_WINDOW(parent), GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, "_Cancel", GTK_RESPONSE_CANCEL, "_Select", GTK_RESPONSE_ACCEPT, NULL);
+          
+     if(gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT){
+               char *folder = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
+               int count = load_collection_from_folder(folder);
+
+               GtkWidget *message;
+
+               if(count > 0){
+                         char text[128];
+                         snprintf(text, sizeof(text), "Successfully loaded %d doucuments.", count);
+                         message = gtk_message_dialog_new(GTK_WINDOW(parent), GTK_DIALOG_MODAL, GTK_MESSAGE_INFO, GTK_BUTTONS_OK, "%s", text);
+                    }else {
+                         message = gtk_message_dialog_new(GTK_WINDOW(parent), GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_OK, "NO documnets were loaded. PLease check the selected folder.");
+                    }
+               gtk_dialog_run(GTK_DIALOG(message));
+               gtk_widget_destroy(message);
+
+               g_free(folder);
+     }
+          gtk_widget_destroy(dialog);
 }
 
 // Main window 
@@ -3281,21 +3350,27 @@ void pages_show_page(const char *page){
   if (g_strcmp0(page, "Home") == 0) {
     title = "Document Retrieval";
     description = "A workspace for document indexing, search and information retrieval";
+            
     } else if (g_strcmp0(page, "Search") == 0){
     title = "Search";
     description = "Search the loaded collection and inspect the the ranked results";
+            
     }else if (g_strcmp0(page, "Documents") == 0){
     title = "Documents";
     description = "Load, inspect and manage the document collection.";
+            
     }else if (g_strcmp0(page, "Index") == 0){
     title = "Index";
     description = "Build, save or load the inverted index.";
+            
     }else if (g_strcmp0(page,"Statistics") == 0){
     title = "Statistics";
     description = "Review collection and index statistics";
+            
     }else if(g_strcmp0(page, "Evaluation") == 0){
     title = "Evaluation";
     description = "Review precision, recall and mean reciprocal rank";
+            
     }else if(g_strcmp0(page, "Settings") == 0){
     title = "Settings";
     description = "Configure retrieval mode and result preferences";
@@ -3305,6 +3380,8 @@ void pages_show_page(const char *page){
   gtk_label_set_text(GTK_LABEL(page_description), description);
   gtk_label_set_text(GTK_LABEL(page_tag), page);
 }
+// Remove the previous page's content 
+clear_page_content()
 // Creates the vertical workspace container for the page components 
 GtkWidget *pages_create(void) {
   workspace = gtk_box_new(GTK_ORIENTATION_VERTICAL, 18);
