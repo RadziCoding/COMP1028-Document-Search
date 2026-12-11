@@ -890,7 +890,7 @@ collection.docs = docs;
 collection.count = count; 
 collection.capacity = count;
 
-snprint(collection.folder, sizeof collection.folder, "%s", folder);
+snprintf(collection.folder, sizeof collection.folder, "%s", folder);
 
 return count;
 }
@@ -3333,9 +3333,9 @@ static GtkWidget *page_content;
 
 // Removes the existing widgets from the dynamic page content area
 static void clear_page_content(void) {
-   Glist *children = gtk_container_get_children(GTK_CONTAINER(page_content));
+   GList *children = gtk_container_get_children(GTK_CONTAINER(page_content));
    
-   for (Glist *item = children; item != NULL; item = item ->next){
+   for (GList *item = children; item != NULL; item = item ->next){
              gtk_widget_destroy(GTK_WIDGET(item->data));
    } 
    g_list_free(children);
@@ -3409,7 +3409,8 @@ if(g_strcmp0(page, "Documents") == 0){
 
           GtkWidget *note = gtk_label_new("Controls and results for this section will appear here.");
           gtk_label_set_xalign(GTK_LABEL(note), 0.0f);
-          gtk_box_pack_start(GTK_BOX(page_content), placeholder, note, FALSE, FALSE, 8);
+          gtk_box_pack_start(GTK_BOX(placeholder), note, FALSE, FALSE, 0);
+          gtk_box_pack_start(GTK_BOX(page_content), placeholder, FALSE, FALSE, 8);
    }
   gtk_widget_show_all(page_content);
 }
