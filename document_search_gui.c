@@ -3333,7 +3333,7 @@ static GtkWidget *page_content;
 
 // Removes the existing widgets from the dynamic page content area
 static void clear_page_content(void) {
-   GList *childern = gtk_container_get_children(GTK_CONTAINER(page_content));
+   Glist *children = gtk_container_get_children(GTK_CONTAINER(page_content));
    
    for (Glist *item = children; item != NULL; item = item ->next){
              gtk_widget_destroy(GTK_WIDGET(item->data));
@@ -3341,7 +3341,7 @@ static void clear_page_content(void) {
    g_list_free(children);
 }
 
-for ()
+
  //Sets default content before checking which page ahs been selected 
 void pages_show_page(const char *page){
   const char *title = "DOCUMENT RETRIEVAL";
@@ -3379,9 +3379,41 @@ void pages_show_page(const char *page){
   gtk_label_set_text(GTK_LABEL(page_title), title);
   gtk_label_set_text(GTK_LABEL(page_description), description);
   gtk_label_set_text(GTK_LABEL(page_tag), page);
-}
+
 // Remove the previous page's content 
-clear_page_content()
+clear_page_content();
+
+if(g_strcmp0(page, "Documents") == 0){
+      GtkWidget *heading = gtk_label_new("Document Collection");
+      gtk_label_set_xalign(GTK_LABEL(heading), 0.0f);
+      gtk_box_pack_start(GTK_BOX(page_content), heading, FALSE, FALSE, 0);
+
+       GtkWidget *note = gtk_label_new("Select a folder containing your .txt documents");
+       gtk_label_set_xalign(GTK_LABEL(note), 0.0f);
+       gtk_box_pack_start(GTK_BOX(page_content), note, FALSE, FALSE, 0);
+
+       GtkWidget *button = gtk_button_new_with_label("Choose Folder");
+
+       g_signal_connect(button, "clicked", G_CALLBACK(on_choose_folder_clicked), NULL);
+
+       gtk_box_pack_start(GTK_BOX(page_content), button, FALSE, FALSE, 0);
+}else {
+          //Temporary workspace panel for the remaining pages 
+          GtkWidget *placeholder = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+          gtk_container_set_border_width(GTK_CONTAINER(placeholder), 22);
+          gtk_style_context_add_class(gtk_widget_get_style_context(placeholder), "panel");
+
+          GtkWidget *heading = gtk_label_new(title);
+          gtk_label_set_xalign(GTK_LABEL(heading), 0.0f);
+          gtk_box_pack_start(GTK_BOX(placeholder), heading, FALSE, FALSE, 0);
+
+          GtkWidget *note = gtk_label_new("Controls and results for this section will appear here.");
+          gtk_label_set_xalign(GTK_LABEL(note), 0.0f);
+          gtk_box_pack_start(GTK_BOX(page_content), placeholder, note, FALSE, FALSE, 8);
+   }
+  gtk_widget_show_all(page_content);
+}
+
 // Creates the vertical workspace container for the page components 
 GtkWidget *pages_create(void) {
   workspace = gtk_box_new(GTK_ORIENTATION_VERTICAL, 18);
