@@ -116,6 +116,27 @@ static void clean_folder_path(char *folder) {
     }
 }
 
+// make the docs array bigger if it's full 
+// returns 1 if success, 0 if out of memory (old array is kept)
+static int grow_docs(Document **docs, int *capacity) {
+    int new_capacity;
+
+    if (*capacity == 0) {
+        new_capacity = 64; // start with 64 for the first time
+    } else {
+        new_capacity = *capacity * 2; // double it
+    }
+
+    Document *bigger = realloc(*docs, (size_t)new_capacity * sizeof **docs);
+    if (bigger == NULL) {
+        return 0;
+    }
+
+    *docs = bigger;
+    *capacity = new_capacity;
+    return 1;
+}
+
 /* ask for a folder, find all real files with .txt extension, sort them and give them IDs
    the old documents are only replaced if the new folder loads successfully */
 static void load_collection(void) {
@@ -162,23 +183,16 @@ static void load_collection(void) {
         if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) { // not a regular file
             skip_notfile++;
             continue;
-        }   
+        }  
 
-        //if the array is full, double it.
-        if (count >= capacity) {
-            int newcap = capacity ? capacity * 2 : 64;
-            Document *nd = realloc(docs, (size_t)newcap * sizeof *nd);
-            if (!nd) {
-                printf(" Out of memory.\n");
-                free(docs);
-                closedir(d);
-                return;
-            }
-
-            docs = nd;
-            capacity = newcap;
-
+        // if the array is full, double it
+        if (count >= capacity && !grow_docs(&docs, &capacity)) {
+            printf(" Out of memory.\n");
+            free(docs);
+            closedir(d);
+            return;
         }
+
         Document *doc = &docs[count++];
         memset(doc, 0, sizeof *doc);
         snprintf(doc->filename, sizeof doc->filename, "%s", e->d_name);
@@ -289,7 +303,6 @@ static void build_index(void){
     
     double mem_kb = ((double)sizeof g_index.buckets + (double)g_index.unique_terms * sizeof(Term) + (double)word_bytes + (double)g_index.total_postings * sizeof(Posting)) / 1024.0;
     
-
     printf(" Index built in %.4f s\n", secs);
     printf("  Documents  : %d (%d skipped, %d empty)\n", collection.count, skipped, empty);
     printf("  Total terms: %ld\n", g_index.total_terms);
