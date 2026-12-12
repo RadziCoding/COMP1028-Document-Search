@@ -177,6 +177,50 @@ static int read_int(const char *prompt, int lo, int hi, int def)
     }
 }
 
+/* Ask a Yes/No question. Returns 1 for Y, 0 for N*/
+static int confirm_yes_no(const char *prompt)
+{
+
+    char line[LINE_LEN];
+
+    while (1)
+    {
+        if (!read_line(prompt, line, sizeof line))
+        {
+            return 0;
+        }
+        // Only a single character Y/y/N/n is accepted
+        if (line[0] != '\0' && line[1] == '\0')
+        {
+            if (line[0] == 'Y' || line[0] == 'y')
+            {
+                return 1;
+            }
+            if (line[0] == 'N' || line[0] == 'n')
+            {
+                return 0;
+            }
+        }
+        printf("\nInvalid input. Please enter Y or N.\n");
+    }
+}
+
+/* Does the file name end with ".txt" (any letter case)?*/
+static int has_txt_extension(const char *name)
+{
+
+    size_t n = strlen(name);
+
+    if (n < 5)
+    {
+        return 0;
+    }
+
+    const char *ext = name + n - 4;
+
+    return ext[0] == '.' && tolower((unsigned char)ext[1]) == 't' && tolower((unsigned char)ext[2]) == 'x' && tolower((unsigned char)ext[3] == 't');
+}
+
 /* Read a whole file into a new string. The caller must free () it. Returns NULL if the file cannot be read.*/
 static char *read_file(const char *path, long *out_len)
 {
