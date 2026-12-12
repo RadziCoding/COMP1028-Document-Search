@@ -262,10 +262,52 @@ static void load_collection(void) {
     printf("\nNow choose 'Build Index'.\n");
 }
 
+static int index_document(Document *doc, long *raw_words, size_t *word_bytes) {
+    doc->total_terms = 0;
+    doc->unique_terms = 0;
+
+    char *text = read_file(doc->path, NULL);
+    if (text == NULL) {
+        return -1;
+    }
+    const char *p = text;
+    char tok[MAX_WORD];
+
+    while (next_token(&p, tok)) {
+        (*raw_words)++; // count every word including stopwords
+        
+        if (use_stopwords && is_stopword(tok)) {
+                continue;
+        }
+
+        int created = 0;
+            Term *t = find_or_create_term(tok, &created);
+            int r = t ? add_occurrence(t, doc->id) : -1;
+        
+            if (r < 0) {
+                free(text);
+                return 0; //out of memory
+            }
+            if (created) {
+                *word_bytes += strlen(tok) + 1; //+1 for null terminator
+            }
+            if (r == 1) {
+                doc->unique_terms++;
+            }
+
+            doc->total_terms++;
+            g_index.total_terms++;
+    }
+    free(text);
+    return 1;
+    
+}
+
+
 // build the index from the loaded collection of documents
 static void build_index(void){
     if(collection.count == 0){
-        printf(" Load a collection first.\n");
+        printf("\nLoad a collection first.\n");
         return;
     }
     
@@ -275,51 +317,24 @@ static void build_index(void){
     clock_t t0 = clock(); // start the timer
     int skipped = 0;
     int empty = 0;
+    long raw_words = 0;
     size_t word_bytes = 0; // for the memory usage report
     
     for (int i = 0; i < collection.count; i++){
         Document *doc = &collection.docs[i];
-        doc->total_terms = doc->unique_terms = 0;
-        
-        long len;
-        char *text = read_file(doc->path, &len);
-        if(!text){
-            printf(" Warning: cannot read '%s' - skipped.\n", doc->filename);
+        int result = index_document(doc, &raw_words, &word_bytes);
+
+        if (result == 0) {
+            printf("Out of memory while indexing '%s'. Index discarded.\n", doc->filename);
+            free_index();
+            return;
+        }
+        if (result < 0) {
+            printf("Warning: cannot read '%s' - skipped.\n", doc->filename);
             skipped++;
-            continue;
-        }
-    
-        const char *p = text;
-        char tok[MAX_WORD];
-        while (next_token(&p, tok)) {
-            if (use_stopwords && is_stopword(tok)) {
-                continue;
-            }
-        
-            int created = 0;
-            Term *t = find_or_create_term(tok, &created);
-            int r = t ? add_occurrence(t, doc->id) : -1;
-            if (r < 0) {
-                printf(" Out of memory while indexing '%s'. Index discarded.\n", doc->filename);
-                free(text);
-                free_index();
-                return;
-            }
-            if (created) {
-                word_bytes += strlen(tok) + 1; //+1 for null terminator
-            }
-            if (r == 1) {
-                doc->unique_terms++;
-            }
-
-            doc->total_terms++;
-            g_index.total_terms++;
-
-        }
-        free(text);
-        if (doc->total_terms == 0) { 
-            printf(" Warning: '%s' is empty (no indexable terms).\n", doc->filename);
-            empty++;
+        } else if (doc->total_terms == 0) {
+            printf("Warning: '%s' is empty (no indexable terms).\n", doc->filename);
+            empty ++;
         }
     }
     
@@ -327,10 +342,13 @@ static void build_index(void){
     double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
     double mem_kb = ((double)sizeof g_index.buckets + (double)g_index.unique_terms * sizeof(Term) + (double)word_bytes + (double)g_index.total_postings * sizeof(Posting)) / 1024.0;
     
-    printf(" Index built in %.4f s\n", secs);
-    printf("  Documents  : %d (%d skipped, %d empty)\n", collection.count, skipped, empty);
-    printf("  Total terms: %ld\n", g_index.total_terms);
-    printf("  Unique terms: %ld\n", g_index.unique_terms);
-    printf("  Postings   : %ld\n", g_index.total_postings);
-    printf("  Memory used: %.2f KB\n", mem_kb);
+    printf("\nIndex built in %.4f s\n", secs);
+    printf("\nDocuments  : %d (%d skipped, %d empty)\n", collection.count, skipped, empty);
+    printf("Total terms: %ld\n", g_index.total_terms);
+    printf("Unique terms: %ld\n", g_index.unique_terms);
+    printf("Postings   : %ld\n", g_index.total_postings);
+    printf("Memory used: %.2f KB\n", mem_kb);
+
+    //warn if the collection is smaller
+    validate_collection(collection.count, raw_words);
 }
