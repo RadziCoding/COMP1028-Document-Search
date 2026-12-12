@@ -176,17 +176,43 @@ void preprocessText(char *content)
     }
 }
 
-void tokenizeText(char *content, int documentID)
+/* Get the next word from the text and make it lowercase. A word is a run of letters/digits; everything else is a separator. *p moves forward so the next call continues where this one stopped. Returns 1 if a word was found, 0 at the end of the text. */
+static int next_token(const char **p, char *out)
 {
-    char *token = strtok(content, " \t\n\r");
 
-    while (token != NULL)
+    const char *s = *p;
+
+    // Skip spaces and punctuation
+    while (*s != '\0' && !isalnum((unsigned char)*s))
     {
-        // Send token to inverted index
-        add_occurence(token, documentID);
-
-        token = strtok(NULL, " \t\n\r");
+        s++;
     }
+
+    if (*s == '\0')
+    {
+
+        *p = s;
+        return 0;
+    }
+    // Copy the letters/digits, converting to lowercase
+    int n = 0;
+
+    while (*s != '\0' && isalnum((unsigned char)*s))
+    {
+
+        if (n < MAX_WORD - 1)       // very long words are cut short
+        {
+            out[n] = (char)tolower((unsigned char)*s);
+            n++;
+        }
+        s++;
+    }
+
+    // Finish the word with '\0' (NULL character) so it becomes a proper C string.
+    out[n] = '\0';
+    *p = s;
+
+    return 1;
 }
 //  Count the number of words in a document
 int countWords(char *content)
