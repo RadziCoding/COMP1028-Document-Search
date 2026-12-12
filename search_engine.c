@@ -108,33 +108,33 @@ static void write_collection_stats(FILE *out){
     fprintf(out, "Stopwords: %s\n", use_stopwords ? "removed" : "kept"); //ternary operator
 }
 
-/* Analyse the document collection */
+/* Analyses the document collection and writes average over the whole collection */
 static void write_collection_analysis(FILE *out) {
+    
     fprintf(out, "\n=== Collection analysis ===\n");
 
-    if(coll.count > 0) {
-        long total_doc_terms = 0;
-        long total_doc_unique = 0;
-        int largest_doc = 0;
+        long total_terms = 0;
+        long total_unique = 0;
+        int largest = 0;
 
-        for (int i = 0; i < coll.count; i++) {
-            total_doc_terms += coll.docs[i].total_terms;
-            total_doc_unique += coll.docs[i].unique_terms;
+        for (int i = 0; i < collection.count; i++) {
+            total_terms += collection.docs[i].total_terms;
+            total_unique += coll.docs[i].unique_terms;
 
-            if (coll.docs[i].total_terms > coll.docs[largest_doc].total_terms){
-                largest_doc = i;
+            if (collection.docs[i].total_terms > collection.docs[largest].total_terms){
+                largest = i;
             }
         }
 
-        if (total_doc_terms == 0) {
+        if (total_terms == 0) {
             fprintf(out, "Largest document: all documents are empty.\n");
         } else {
-            fprintf(out, "Largest document: %s (%ld terms)\n", coll.docs[largest_doc].filename, coll.docs[largest_doc].total_terms);
+            fprintf(out, "Largest document: %s (%ld terms)\n", collection.docs[largest].filename, collection.docs[largest].total_terms);
         }
-        fprintf(out, "Average terms per document: %.2f\n", (double)total_doc_terms / coll.count);
-        fprintf(out, "Average unique terms per document: %.2f\n", (double)total_doc_unique / coll.count);
-        if (total_doc_terms > 0){
-            double density = 100.0 * total_doc_unique / total_doc_terms;
+        fprintf(out, "Average terms per document: %.2f\n", (double)total_terms / collection.count);
+        fprintf(out, "Average unique terms per document: %.2f\n", (double)total_unique / collection.count);
+        if (total_terms > 0){
+            double density = 100.0 * total_unique / total_terms;
 
             fprintf(out, "Vocabulary density: %.2f%%\n", density);
         }
@@ -144,16 +144,20 @@ static void write_collection_analysis(FILE *out) {
 /* Display document information */
 static void write_doc_table(FILE *out, int all_docs) {
     fprintf(out, "\n%-5s %-30s %-12s %s\n","ID","File","Total terms","Unique terms");
-     int lim = all_docs ? coll.count: (coll.count < 20 ? coll.count : 20); //all docs = 0, dsplay upto 20; all docs = 1 then all documents
+    fprintf(out, "-----------------------------------------------------------------------------------------------------\n");
+     int limit = collection.count;
+     if (!all_docs && limit > 20) {
+         limit = 20;
+     } //all docs = 0, display upto 20; all docs = 1 then all documents
 
-     for (int i = 0; i < lim; i++){ 
-            fprintf(out, "%-5d %-30.30s %-12ld %ld\n", coll.docs[i].id, 
-                coll.docs[i].filename,coll.docs[i].total_terms,coll.docs[i].unique_terms);
+     for (int i = 0; i < limit; i++){ 
+            fprintf(out, "%-5d %-30.30s %-12ld %ld\n", collection.docs[i].id, 
+                collection.docs[i].filename,collection.docs[i].total_terms,collection.docs[i].unique_terms);
             
         
     }
-      if (lim < coll.count){
-                fprintf(out,"...(%d more; full list is in the saved report)\n", coll.count - lim);
+      if (limit < collection.count){
+                fprintf(out,"...(%d more; full list is in the saved report)\n", collection.count - limit);
             }
 }
 /* Combine collection and index statistics */
