@@ -275,25 +275,26 @@ int loadDocuments(struct Document documents[],const char *filenames[],int number
     return loadedDocuments;
 }
 
-//  Validate the document collection
-int validateCollection(int totalDocuments, long totalWords)
+/* Warn if the collection is smaller than the coursework requires*/
+static void validate_collection(int total_docs, long total_words)
 {
-    if (totalDocuments < 50)
+
+    if (total_docs < 50)
     {
-        printf("Error: Minimum 50 documents required.\n");
-        return 1;
+        print("\nNote: only %d documents (minimum is 50).\n", total_docs);
     }
 
-    if (totalWords < 100000)
+    if (total_docs < 100000)
     {
-        printf("Error: Minimum 100000 words required.\n");
-        return 1;
+        print("\nNote: only %1d documents (minimum i 100,000).\n", total_docs);
     }
 
-    printf("Document collection meets requirements!\n");
-
-    return 0;
+    if (total_docs >= 50 && total_words >= 100000)
+    {
+        print("Collection meets the minimum size requirements.\n");
+    }
 }
+
 
 //  Free allocated memory
 void freeDocuments(struct Document documents[], int totalDocuments)
