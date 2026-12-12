@@ -1,9 +1,21 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <ctype.h>
 #include <string.h>
+#include <stdint.h>
+#include <ctype.h>
+#include <math.h>
+#include <stdbool.h>
+#include <time.h>     // timing (index build, search) and report timestamp
+#include <dirent.h>   // opendir/readdir: list the files in a folder
+#include <sys/stat.h> // stat/S_ISREG: check that an entry is a normal file
 
-#define NAME_LEN 256
+#define HASH_SIZE 50021    // Prime number: spreads words evenly over the buckets
+#define MAX_WORD 128       // Longest word, including the '\0'
+#define MAX_QUERY_TERMS 64 // Most words in one query (the match mask has 64 bits)
+#define NAME_LEN 256       // Longest file name
+#define PATH_LEN 1024      // Longest file path
+#define LINE_LEN 4096      // Size of the buffer used to read one line
+#define MAX_SCAN_DEPTH 5   // How many levels of sub-folders are searched for .txt files
 
 struct Document
 {
