@@ -316,67 +316,19 @@ static int next_token(const char **p, char *out)
 
     return 1;
 }
-//  Count the number of words in a document
-int countWords(char *content)
+/* Is this word in the stopword list?*/
+static int is_stopword(const char *w)
 {
-    int count = 0;
-    int insideWord = 0;
 
-    for (int i = 0; content[i] != '\0'; i++)
+    for (int i = 0; STOPWORDS[i] != NULL; i++)
     {
-        if (isspace((unsigned char)content[i]))
+        if (strcmp(w, STOPWORDS[i]) == 0)
         {
-            insideWord = 0;
-        }
-        else if (insideWord == 0)
-        {
-            count++;
-            insideWord = 1;
+            return 1;
         }
     }
-
-    return count;
+    return 0;
 }
-
-//  Load multiple documents
-int loadDocuments(struct Document documents[],const char *filenames[],int numberOfFiles,int capacity,long *totalWords)
-{
-    int loadedDocuments = 0;
-    *totalWords = 0;
-
-    for (int i = 0; i < numberOfFiles && loadedDocuments < capacity; i++)
-    {
-        // Read one document
-        char *content = read_file((char *)filenames[i]);
-
-        if (content == NULL)
-        {
-            continue;
-        }
-
-        // Store document information
-        documents[loadedDocuments].id = loadedDocuments + 1;
-
-        strcpy(documents[loadedDocuments].filename, filenames[i]);
-
-        documents[loadedDocuments].content = content;
-
-        // Preprocess the document
-        preprocessText(documents[loadedDocuments].content);
-
-        // Count words in this document
-        int words = countWords(documents[loadedDocuments].content);
-
-        *totalWords += words;
-
-        loadedDocuments++;
-
-        printf("Loaded: %s | Words: %d\n", filenames[i], words);
-    }
-
-    return loadedDocuments;
-}
-
 /* Warn if the collection is smaller than the coursework requires*/
 static void validate_collection(int total_docs, long total_words)
 {
@@ -398,12 +350,4 @@ static void validate_collection(int total_docs, long total_words)
 }
 
 
-//  Free allocated memory
-void freeDocuments(struct Document documents[], int totalDocuments)
-{
-    for (int i = 0; i < totalDocuments; i++)
-    {
-        free(documents[i].content);
-        documents[i].content = NULL;
-    }
-}
+
