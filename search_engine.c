@@ -233,7 +233,7 @@ static void save_report(void){
     
     printf("Saved to report.txt\n");
 }
-
+// Save the index to index.dat
 static void save_index(void) {
     if (!index_built) /*if index is 0 there is nothing to save*/ {
     printf("Nothing to save: build the index first.\n");
@@ -242,30 +242,34 @@ static void save_index(void) {
 
 FILE *f = fopen("index.dat", "w");
 
-if (!f) {
+if (f == NULL) {
     printf("Cannot write index.dat.\n");
     return;
 }
 
-fprintf(f, "COMP1028IDX 1\nSTOPWORDS %d\nDOCS %d\n",
-        use_stopwords, coll.count);
+    //Header
+fprintf(f, "COMP1028IDX 1\n");
+    fprintf(f, STOPWORDS %d\n, use_stopwords);
+    fprintf(f, DOCS %d\n", collection.count);
 
-        //Save document metadata
-for (int i = 0; i < coll.count; i++) {
+        //Save document metadata; one line per doc
+for (int i = 0; i < collection.count; i++) {
     fprintf(f, "%d\t%ld\t%ld\t%s\t%s\n",
-            coll.docs[i].id,
-            coll.docs[i].total_terms,
-            coll.docs[i].unique_terms,
-            coll.docs[i].filename,
-            coll.docs[i].path);
+            collection.docs[i].id,
+            collection.docs[i].total_terms,
+            collection.docs[i].unique_terms,
+            collection.docs[i].filename,
+            collection.docs[i].path);
 }
 //Save the number of unique terms
-fprintf(f, "TERMS %ld\n", idx.unique_terms);
+fprintf(f, "TERMS %ld\n", g_index.unique_terms);
 
 //save every term and its posting list
 for (int b = 0; b < HASH_SIZE; b++){
-    for(Term *t = idx.buckets[b]; t != NULL; t = t->next){
-        fprintf(f, "%s %d", t->word, t->df);
+    
+    for(Term *t = g_index.buckets[b]; t != NULL; t = t->next){
+        
+        fprintf(f, "%s %d", t->word, t->doc_freq);
 
         for(Posting *p = t->head; p !=NULL; p = p->next){
             fprintf(f, " %d:%d", p->doc_id, p->freq);
