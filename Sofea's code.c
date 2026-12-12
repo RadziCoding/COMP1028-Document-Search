@@ -38,7 +38,6 @@ static void free_index(void) {
     index_built = 0;
 }
 
-
 // forget the results of last search
 static void clear_last_results(void) {
     free(last_results);
@@ -57,7 +56,6 @@ static void free_collection(void) {
     collection.count = collection.capacity = 0;
     collection.folder[0] = '\0'; // clear the folder name
 }
-
 
 //-----LOADING AND BUILDING-----
 // sort file names the way a person would: 1, 2, 10 (not 1, 10, 2)
@@ -93,13 +91,13 @@ static int cmp_docs_by_name(const void *a, const void *b) {
         }   else {
             // ordinary characters: compare them directly
             if ((unsigned char)*s != (unsigned char)*t) {
-                return ((unsigned char)*s - (unsigned char)*t) ? -1 : 1;
+                return ((unsigned char)*s < (unsigned char)*t) ? -1 : 1;
             }
             s++;
             t++;
         }
-        
     }
+    
     // one name ended first: the shorter one comes first
     if (*s == '\0' && *t != '\0') {
         return -1;
@@ -150,30 +148,14 @@ static int grow_docs(Document **docs, int *capacity) {
     return 1;
 }
 
-/* ask for a folder, find all real files with .txt extension, sort them and give them IDs
-   the old documents are only replaced if the new folder loads successfully */
-static void load_collection(void) {
-    char folder[512];
-    if (!read_line("Enter folder path containing .txt files: ", folder, sizeof folder)){
-        return;
-    }
-    
-    //remove unnecessary trailing spaces and slashes
-    //example: "C:\Users\Documents\MyFolder\  " becomes "C:\Users\Documents\MyFolder"
-    clean_folder_path(folder);
-
-    if (folder[0] == '\0') {
-        printf(" Folder path cannot be empty.\n");
-        return;
-    }
-    
+//list the .txt filed in a folder into a new array of documents
+static int find_txt_files(const char *folder, Document **out_docs, int *out_count) {
     DIR *d = opendir(folder);
     if (!d) {
-        printf(" Cannot open folder '%s'.\n", folder);
-        printf(" %s\n", collection.count ? "Previous collection kept." : "");
-        return;
+        printf("Cannot open folder '%s'.\n", folder);
+        return 0;
     }
-    
+
     //Collect the files in a temporary list
     Document *docs = NULL;
     int count = 0;
@@ -203,7 +185,7 @@ static void load_collection(void) {
             printf(" Out of memory.\n");
             free(docs);
             closedir(d);
-            return;
+            return 0;
         }
 
         Document *doc = &docs[count++];
@@ -211,12 +193,54 @@ static void load_collection(void) {
         snprintf(doc->filename, sizeof doc->filename, "%s", e->d_name);
         snprintf(doc->path, sizeof doc->path, "%s", path);
 
-    }  
-    closedir(d);
+    }
+
+        closedir(d);
+
+        if (skip_long) {
+                printf("Warning: %d file(s) skipped because the name is too long.\n", skip_long);
+        } 
+        if (skip_notfile) {
+            printf("Warning: %d file(s) skipped because they are not regular files.\n", skip_notfile);
+        }
+
+        *out_docs = docs;
+        *out_count = count;
+        return 1;
+}
+
+/* ask for a folder, find all real files with .txt extension, sort them and give them IDs
+   the old documents are only replaced if the new folder loads successfully */
+static void load_collection(void) {
+    char folder[512];
+    if (!read_line("\nEnter folder path containing .txt files: ", folder, sizeof folder)){
+        return;
+    }
+    
+    //remove unnecessary trailing spaces and slashes
+    //example: "C:\Users\Documents\MyFolder\  " becomes "C:\Users\Documents\MyFolder"
+    clean_folder_path(folder);
+
+    if (folder[0] == '\0') {
+        printf("Folder path cannot be empty.\n");
+        return;
+    }
+
+    Document *docs = NULL;
+    int count = 0;
+
+    if (!find_txt_files(folder, &docs, &count)) {
+        if (collection.count > 0) {
+            printf("Previous collection kept.\n");
+        }
+        return;
+    }
 
     if (count == 0) {
         printf(" No .txt files found in '%s'.\n", folder);
-        printf(" %s\n", collection.count ? "Previous collection kept." : "");
+        if (collection.count > 0) {
+            printf("Previous collection kept.\n");
+        }
         free(docs);
         return;
     }
@@ -228,26 +252,14 @@ static void load_collection(void) {
     }
 
     // loading successful, replace the old collection
-    free_index();
     free_collection();
-    clear_last_results();
     collection.docs = docs;
     collection.count = count;
-    collection.capacity = capacity;
+    collection.capacity = count;
     snprintf(collection.folder, sizeof collection.folder, "%s", folder);
 
-    printf(" Found %d .txt document(s) in '%s'.\n", count, folder);
-    if (skip_long) {
-        printf(" Warning: %d file(s) skipped because the name is too long.\n", skip_long);
-    }
-    if (skip_notfile) {
-        printf(" Warning: %d file(s) skipped because they are not regular files.\n", skip_notfile);
-    }
-    if (collection.count == 0) {
-        printf(" Warning: collection is empty.\n");
-    } else { 
-        printf(" Now choose 'Build Index'.\n");
-    }
+    printf("Found %d .txt document(s) in '%s'.\n", count, folder);
+    printf("\nNow choose 'Build Index'.\n");
 }
 
 // build the index from the loaded collection of documents
@@ -276,7 +288,6 @@ static void build_index(void){
             skipped++;
             continue;
         }
-    
     
         const char *p = text;
         char tok[MAX_WORD];
@@ -311,9 +322,9 @@ static void build_index(void){
             empty++;
         }
     }
+    
     index_built = 1;
     double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
-    
     double mem_kb = ((double)sizeof g_index.buckets + (double)g_index.unique_terms * sizeof(Term) + (double)word_bytes + (double)g_index.total_postings * sizeof(Posting)) / 1024.0;
     
     printf(" Index built in %.4f s\n", secs);
