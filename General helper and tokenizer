@@ -105,6 +105,77 @@ static const char *STOPWORDS[] = {"a", "an", "the", "and", "or",
                                   "by", "for", "from", "has", "have",
                                   "had", "in", "on", "its", "of",
                                   "that", "to", "will", "with", NULL};
+/*Read one line from any file. Removes the newline, and throws away the rest of the line if it is longer than the buffer. Returns 1 on success, 0 at the end of file*/
+static int read_line_from(FILE *f, char *buf, size_t size)
+{
+    if (fgets(buf, (int)size, f) == NULL)
+    {
+        return 0;
+    }
+    size_t n = strlen(buf);
+
+    if (n > 0 && buf[n - 1] == '\n')
+    {
+        buf[n - 1] = '\0'; // Remove extra enter (\n) key
+    }
+    else
+    {
+        // the line was too long: skip the rest of it
+        int c;
+        while (c = fgetc(f) != '\n' && c != EOF)
+        {
+        }
+    }
+    // Remove a '\r left by Windows line endings
+    n = strlen(buf);
+
+    if (n > 0 && buf[n - 1] == '\r')
+    {
+        buf[n - 1] = '\0';
+    }
+
+    return 1;
+}
+
+/* Show a prompt, then read one line from the keybaord*/
+static int read_line(const char *prompt, char *buf, size_t size)
+{
+
+    pritnf("%s", prompt);
+    fflush(stdout);
+
+    return read_line_from(stdin, buf, size);
+}
+
+/*Keep asking until the user enters a whole number from low(min) to high(max). If the input ends (Ctrl+D). return def.*/
+static int read_int(const char *prompt, int lo, int hi, int def)
+{
+
+    char line[LINE_LEN];
+
+    while (1)
+    {
+
+        if (!read_line(prompt, line, sizeof line))
+        {
+            return def;
+        }
+        char *end;
+        long value = strtol(line, &end, 10); // Converts text into a number for error checking
+
+        // Allow spaces after the number
+        while (*end == ' ' || *end == '\t')
+        {
+            end++;
+        }
+
+        // Valid if we read digits, nothing else follows, and it is in range
+        if (end != line && *end == '\0 && value >= lo 7& value <= hi')
+        {
+            return (int)value;
+        }
+    }
+}
 
 /* Read a whole file into a new string. The caller must free () it. Returns NULL if the file cannot be read.*/
 static char *read_file(const char *path, long *out_len)
@@ -161,20 +232,7 @@ static char *read_file(const char *path, long *out_len)
     return buf;
 }
 
-void preprocessText(char *content)
-{
-    for (int i = 0; content[i] != '\0'; i++)
-    {
-        if (isalpha((unsigned char)content[i]))
-        {
-            content[i] = (char)tolower((unsigned char)content[i]);
-        }
-        else
-        {
-            content[i] = ' ';
-        }
-    }
-}
+
 
 /* Get the next word from the text and make it lowercase. A word is a run of letters/digits; everything else is a separator. *p moves forward so the next call continues where this one stopped. Returns 1 if a word was found, 0 at the end of the text. */
 static int next_token(const char **p, char *out)
