@@ -17,14 +17,95 @@
 #define LINE_LEN 4096      // Size of the buffer used to read one line
 #define MAX_SCAN_DEPTH 5   // How many levels of sub-folders are searched for .txt files
 
-struct Document
-{
+// One entry in a word's posting list: "this word appears in document doc_id, freq times"
+typedef struct Posting {
+    int doc_id;
+    int freq;
+    struct Posting *next;
+} Posting;
+
+// One word in the index, with a linked list of the documents that contain it
+typedef struct Term {
+    char *word;
+    int doc_freq;           // number of documents that contain the word
+    Posting *head, *tail;   // first and last posting
+    struct Term *next;      // next word in the same hash bucket
+} Term;
+
+// Information about one document file
+typedef struct {
     int id;
     char filename[NAME_LEN];
-    char *content;
-    long total_terms;
+    char path[PATH_LEN];
+    long total_terms;       // words indexed in this document
+    long unique_terms;      // different words in this document
+} Document;
+
+// All loaded documents
+typedef struct {
+    Document *docs;
+    int count;
+    int capacity;
+    char folder[512];
+} Collection;
+
+// The inverted index: a hash table of Terms
+// The hash table: an array of HASH_SIZE slots ("buckets"). Each slot holds the first word of a chain of the words whose hash number is that slot, or NULL if no word landed there.
+typedef struct {
+    Term *buckets[HASH_SIZE];
     long unique_terms;
-};
+    long total_postings;
+    long total_terms;
+} Index;
+
+// One search result: which document, its score, and which query words it matched
+typedef struct {
+    int doc_id;
+    double score;
+    // A "bit mask": one number used as 64 on/off switches. Bit i is 1 if query word i was found in this document. 
+    uint64_t mask;          // bit i is 1 if query word i was found
+} Result;
+
+typedef struct ListEntry {
+     const char *word;
+     const Posting *head;          // first posting of this word
+     int doc_freq;                 // number of documents that contain the word
+     struct ListEntry *next;       // next word in the list
+} ListEntry;
+
+// Running totals while the folder tree is scanned 
+typedef struct {
+    Document *docs;
+    int count;
+    int capacity;
+    int skip_long;
+    int skip_notfile;
+} ScanState;
+
+static Collection collection;
+static Index g_index;
+static int index_built = 0;   // 1 once the index is built or loaded
+static int use_stopwords = 1; // 1 = ignore stopwords
+static int scoring_mode = 1;  // 1 = term frequency, 2 = TF-IDF
+static int max_search_results = 10;
+
+// The last search, kept so it can be written to the report
+static char last_query[LINE_LEN] = "";
+static char last_terms[MAX_QUERY_TERMS][MAX_WORD];
+static int last_nterms = 0;
+static Result *last_results = NULL;
+static int last_count = 0;
+static int last_scoring_mode = 1; // settings used by that search
+static int last_max_results = 10;
+
+static const char *STOPWORDS[] = {"a", "an", "the", "and", "or",
+                                  "is", "am", "are", "was", "were",
+                                  "i", "you", "he", "she", "it",
+                                  "they", "we", "as", "at", "be",
+                                  "by", "for", "from", "has", "have",
+                                  "had", "in", "on", "its", "of",
+                                  "that", "to", "will", "with", NULL};
+
 char *read_file(const char *filename);
 void preprocessText(char *content);
 void tokenizeText(char *content, int documentID);
