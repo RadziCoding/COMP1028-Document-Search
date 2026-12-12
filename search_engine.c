@@ -186,7 +186,7 @@ static void print_matched_terms(FILE *out, char terms[][MAX_WORD], int nterms, u
       if (mask & (UINT64_C(1) << i)){
           
         if(!first) {
-            fprintf(out, ",");
+            fprintf(out, ", ");
         }
           
         fprintf(out, "%s", terms[i]);
@@ -219,8 +219,6 @@ static void print_results(FILE *out, char terms[][MAX_WORD], int nterms, Result 
         const char *filename = collection.docs[result.doc_id].filename;
 
         fprintf(out, "%-5d %-30.30s %-10.2f ", rank + 1, filename, result.score);
-
-        print_matched_terms(out, terms, nterms, result.mask);
 
         print_matched_terms(out, terms, nterms, result.mask);
 
