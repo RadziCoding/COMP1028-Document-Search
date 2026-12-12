@@ -176,54 +176,61 @@ static void write_stats(FILE *out, int all_docs){
 
 //checks if documents have been uploaded; calls write_stats
 static void show_statistics(void){
-if (coll.count == 0){//display all or set limits on docs
-    printf("Load a collection first.\n");
+if (collection.count == 0){//display all or set limits on docs
+    printf("\nLoad a collection first.\n");
     return;
 }
 write_stats(stdout,0);//where to diplay the output
 }
 
-
+// Save statistics and the last search to the report.txt
 static void save_report(void){
 
-    if (coll.count == 0){
+    if (collection.count == 0){
         printf("Load a collection first.\n");
         return;
     }
 
-    FILE *f = fopen("report.txt","w");//return valid file poinet if opens
-    if (f == NULL){//returns NULL if fails
+    FILE *f = fopen("report.txt","w"); //return valid file poinet if opens
+    
+    if (f == NULL){ //returns NULL if fails
         printf("Cannot write report.txt.\n");
         return;
-    }
-    time_t now = time(NULL);//gets current time
+    } 
+    
+    time_t now = time(NULL); //gets current time
 
     fprintf(f,"COMP1028 Search Engine Report\nGenerated: %s\n",ctime(&now));//converts to readable time and date
 
     write_stats(f,1); // 1 because we need all docs and not only 20 docs
+    
     fprintf(f,"\n=== Last search ===\n");
 
-    if (last_query[0] == '\0'){//null terminator: if True last_query is empty
+    if (last_query[0] == '\0'){ //null terminator: if True last_query is empty
 
         fprintf(f,"(no search performed yet)\n");
     }
 
     else{
         fprintf(f, "Query: %s\n", last_query);
+        
         fprintf(f, "Scoring: %s\n", last_scoring_mode == 2 ? "TF-IDF" : "term frequency");
         
-        print_results(f, last_terms, last_nterms,last_results, last_count, last_top_k);
+        print_results(f, last_terms, last_nterms,last_results, last_count, last_max_results);
     }
+    
     //checks for writing error.
     if (ferror(f)){
         printf("An error occured while writing the report.\n");
         fclose(f); // closes the opened the file. 
         return;  
     } //because error can occur when buffered search is there.
+    
     if (fclose(f) != 0){
         printf("Warning: report may not have been saved completely.\n");
         return;
     }
+    
     printf("Saved to report.txt\n");
 }
 
