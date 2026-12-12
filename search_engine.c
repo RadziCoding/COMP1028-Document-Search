@@ -5,6 +5,7 @@
 #include <math.h>
 #include <time.h>
 #include <dirent.h>
+#include <stdint.h>
 
 #define HASH_SIZE 20011
 #define MAX_WORD 64
@@ -59,14 +60,14 @@ typedef struct {
 
 
 /* Global state */
-static Collection coll;
-static Index idx;
+static Collection collection;
+static Index g_index;
 static int index_built = 0;
 static int use_stopwords = 1;
 static int scoring_mode = 1;
-static int top_k = 10;
+static int max_search_results = 10;
 static int last_scoring_mode = 1;
-static int last_top_k = 10;
+static int last_max_results = 10;
 
 /* Last search kept for save_report */
 static char last_query[LINE_LEN] = "";
@@ -100,13 +101,6 @@ static void write_index_stats(FILE *out) {
     }
 }
 
-/* Display basic collection information */
-static void write_collection_stats(FILE *out){
-    fprintf(out, "=== Collection statistics ===\n");
-    fprintf(out, "Folder: %s\n", coll.folder);
-    fprintf(out, "Documents: %d\n", coll.count);  
-    fprintf(out, "Stopwords: %s\n", use_stopwords ? "removed" : "kept"); //ternary operator
-}
 
 /* Analyses the document collection and writes average over the whole collection */
 static void write_collection_analysis(FILE *out) {
@@ -119,7 +113,7 @@ static void write_collection_analysis(FILE *out) {
 
         for (int i = 0; i < collection.count; i++) {
             total_terms += collection.docs[i].total_terms;
-            total_unique += coll.docs[i].unique_terms;
+            total_unique += collection.docs[i].unique_terms;
 
             if (collection.docs[i].total_terms > collection.docs[largest].total_terms){
                 largest = i;
@@ -139,7 +133,7 @@ static void write_collection_analysis(FILE *out) {
             fprintf(out, "Vocabulary density: %.2f%%\n", density);
         }
     }
-}
+
 
 /* Display document information */
 static void write_doc_table(FILE *out, int all_docs) {
@@ -164,7 +158,7 @@ static void write_doc_table(FILE *out, int all_docs) {
 static void write_stats(FILE *out, int all_docs){
   fprintf(out, "\n=== Collection statistics ===\n");
   fprintf(out, "Folder: %s\n", collection.folder);
-  fprintf(out, "Documents: %d\n", collection.folder);
+  fprintf(out, "Documents: %d\n", collection.count);
   fprintf(out, "Stopwords: %s\n", use_stopwords ? "removed" : "kept");
 
   write_index_stats(out);
@@ -182,7 +176,24 @@ if (collection.count == 0){//display all or set limits on docs
 }
 write_stats(stdout,0);//where to diplay the output
 }
-
+//Print the query words a document matched
+static void print_matched_terms(FILE *out, char terms[][MAX_WORD], int nterms, uint64_t mask) {
+    
+    int first = 1;
+    
+    for (int i = 0; i < nterms; i++) {
+        
+      if (mask & (UINT64_C(1) << i)){
+          
+        if(!first) {
+            fprintf(out, ",");
+        }
+          
+        fprintf(out, "%s", terms[i]);
+        first = 0;
+     }
+  }
+}
 // Save statistics and the last search to the report.txt
 static void save_report(void){
 
