@@ -64,35 +64,48 @@ static void free_collection(void) {
 static int cmp_docs_by_name(const void *a, const void *b) {
     const char *x = ((const Document *)a)->filename;
     const char *y = ((const Document *)b)->filename;
-    const char *s = x, *t = y;
+    const char *s = x;
+    const char *t = y;
 
-    while (*s && *t) {
+    while (*s != '\0' && *t != '\0') {
         if (isdigit((unsigned char)*s) && isdigit((unsigned char)*t)) {
-            //compare numbers
+            // both are at a number: skip leading zeros, then compare the numbers
             while (*s == '0') s++; // ignore leading zeros
             while (*t == '0') t++;
+            
             const char *s_start = s, *t_start = t;
             while (isdigit((unsigned char)*s)) s++;
             while (isdigit((unsigned char)*t)) t++;
-            size_t ls = (size_t)(s - s_start);
-            size_t lt = (size_t)(t - t_start);
-            if (ls != lt) {
-                return (ls < lt) ? -1 : 1;  
+            
+            int len_s = (int)(s - s_start);
+            int len_t = (int)(t - t_start);
+
+            // the number with more digit is bigger
+            if (len_s != len_t) {
+                return (len_s < len_t) ? -1 : 1;  
             }
-            int cmp = strncmp(s_start, t_start, ls);
-            if (cmp != 0) {
-                return cmp;
+
+            //same number of digits: compare digit by digit
+            int result = strncmp(s_start, t_start, (size_t)len_s);
+            if (result != 0) {
+                return result;
             }
         }   else {
-            if (*s != *t) {
-                return (unsigned char)*s - (unsigned char)*t;
+            // ordinary characters: compare them directly
+            if ((unsigned char)*s != (unsigned char)*t) {
+                return ((unsigned char)*s - (unsigned char)*t) ? -1 : 1;
             }
             s++;
             t++;
         }
+        
     }
-    if (*s || *t) {
-        return (*s) ? 1 : -1; // shorter name comes first
+    // one name ended first: the shorter one comes first
+    if (*s == '\0' && *t != '\0') {
+        return -1;
+    }
+    if (*s != '\0' && *t == '\0') {
+        return 1;
     }
     return strcmp(x, y); // still equal? use strcmp
 }
