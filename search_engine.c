@@ -25,7 +25,7 @@ typedef struct Posting {
 /* One unique term in the index */
 typedef struct Term {
     char *word;
-    int df;
+    int doc_freq;
     Posting *head, *tail;
     struct Term *next;
 } Term;
@@ -55,7 +55,7 @@ typedef struct {
 typedef struct {
     int doc_id;
     double score;
-    unsigned long mask;
+    uint64_t mask;
 } Result;
 
 
@@ -195,7 +195,7 @@ static void print_matched_terms(FILE *out, char terms[][MAX_WORD], int nterms, u
   }
 }
  // Print the results as a table 
-static void print_results(FILE *out, char terms[][MAX_WORD], int nterms Result *results, int count, int max_show) {
+static void print_results(FILE *out, char terms[][MAX_WORD], int nterms, Result *results, int count, int max_show) {
 
     if (count <= 0) {
          fprintf(out, "No documents matched your query.\n");
@@ -294,8 +294,8 @@ if (f == NULL) {
 
     //Header
 fprintf(f, "COMP1028IDX 1\n");
-    fprintf(f, STOPWORDS %d\n, use_stopwords);
-    fprintf(f, DOCS %d\n", collection.count);
+    fprintf(f, "STOPWORDS %d\n", use_stopwords);
+    fprintf(f, "DOCS %d\n", collection.count);
 
         //Save document metadata; one line per doc
 for (int i = 0; i < collection.count; i++) {
