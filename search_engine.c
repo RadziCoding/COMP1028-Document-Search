@@ -194,6 +194,40 @@ static void print_matched_terms(FILE *out, char terms[][MAX_WORD], int nterms, u
      }
   }
 }
+ // Print the results as a table 
+static void print_results(FILE *out, char terms[][MAX_WORD], int nterms Result *results, int count, int max_show) {
+
+    if (count <= 0) {
+         fprintf(out, "No documents matched your query.\n");
+          return;
+    }
+
+    int num_to_show = count;
+
+    if (count > max_show){
+        num_to_show = max_show;
+    }
+    fprintf(out, "%d matching document(s). \nShowing top %d:\n\n", count, num_to_show);
+
+    fprintf(out, "%-5s %-30s %-10s %s\n", "Rank", "File", "Score", "Matched terms");
+    fprintf(out, "-----------------------------------------------------------------------------------------------------\n");
+
+    for (int rank = 0; rank < num_to_show; rank++){
+
+        Result result = results[rank];
+
+        const char *filename = collection.docs[result.doc_id].filename;
+
+        fprintf(out, "%-5d %-30.30s %-10.2f ", rank + 1, filename, result.score);
+
+        print_matched_terms(out, terms, nterms, result.mask);
+
+        print_matched_terms(out, terms, nterms, result.mask);
+
+        fprintf(out, "\n");
+    }
+}
+
 // Save statistics and the last search to the report.txt
 static void save_report(void){
 
