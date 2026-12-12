@@ -353,7 +353,7 @@ static void build_index(void){
     validate_collection(collection.count, raw_words);
 }
 
-// cocunt the documents whose file can no longer be opened (used by load index and benchmark)
+// count the documents whose file can no longer be opened (used by load index and benchmark)
 static int count_unreadable_docs(void) {
     int unreadable = 0;
 
