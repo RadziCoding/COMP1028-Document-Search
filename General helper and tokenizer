@@ -106,39 +106,59 @@ static const char *STOPWORDS[] = {"a", "an", "the", "and", "or",
                                   "had", "in", "on", "its", "of",
                                   "that", "to", "will", "with", NULL};
 
-char *read_file(const char *filename);
-void preprocessText(char *content);
-void tokenizeText(char *content, int documentID);
-int countWords(char *content);
-int loadDocuments(struct Document documents[],const char *filenames[],int numberOfFiles,int capacity,long *totalWords);
-void freeDocuments(struct Document documents[], int totalDocuments);
-
-
-char *read_file(const char *filename)
+/* Read a whole file into a new string. The caller must free () it. Returns NULL if the file cannot be read.*/
+static char *read_file(const char *path, long *out_len)
 {
-    FILE *fp = fopen(filename, "r");
 
-    if (fp == NULL)
+    FILE *f = fopen(path, "rb"); // "rb" = read in binary mode, so the bytes are read exactly as they are stored.
+
+    if (f == NULL)
     {
-        printf("Error opening file.\n");
         return NULL;
     }
 
-    char *content = malloc(10000);
-
-    if (content == NULL)
+    // Find the file size by jumping to the end
+    if (fseek(f, 0, SEEK_END) != 0)
     {
-        fclose(fp);
+        fclose(f);
         return NULL;
     }
 
-    size_t length = fread(content, 1, 9999, fp);
+    long len = ftell(f);
 
-    content[length] = '\0';
+    if (len < 0)
+    {
+        fclose(f);
+        return NULL;
+    }
+    rewind(f);
 
-    fclose(fp);
+    // Reserve memory for the whole file, including the NULL last character
+    char *buf = malloc((size_t)len + 1);
 
-    return content;
+    if (buf == NULL)
+    {
+        fclose(f);
+        return NULL;
+    }
+
+    size_t got = fread(buf, 1, (size_t)len, f);
+    if (got != (size_t)len || ferror(f))
+    {
+        free(buf);
+        fclose(f);
+        return NULL;
+    }
+
+    buf[got] = '\0';
+    fclose(f);
+
+    if (out_len != NULL)
+    {
+        *out_len = (long)got;
+    }
+
+    return buf;
 }
 
 void preprocessText(char *content)
