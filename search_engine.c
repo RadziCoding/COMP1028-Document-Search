@@ -160,13 +160,18 @@ static void write_doc_table(FILE *out, int all_docs) {
                 fprintf(out,"...(%d more; full list is in the saved report)\n", collection.count - limit);
             }
 }
-/* Combine collection and index statistics */
+/* Write all statistics to the screen to the or to the file  */
 static void write_stats(FILE *out, int all_docs){
+  fprintf(out, "\n=== Collection statistics ===\n");
+  fprintf(out, "Folder: %s\n", collection.folder);
+  fprintf(out, "Documents: %d\n", collection.folder);
+  fprintf(out, "Stopwords: %s\n", use_stopwords ? "removed" : "kept");
 
-  write_collection_stats(out);
   write_index_stats(out);
   write_doc_table(out, all_docs);
-  write_collection_analysis(out); 
+    if (index_built && collection.count > 0){
+  write_collection_analysis(out);
+    } 
 }
 
 //checks if documents have been uploaded; calls write_stats
