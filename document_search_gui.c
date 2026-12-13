@@ -110,6 +110,10 @@ static int index_built = 0;     // 1 once the index is built or loaded
 static int use_stopwords = 1;   // 1 = ignore stopwords
 static int scoring_mode = 1;    // 1 = term frequency, 2 = TF-IDF
 static int max_search_results = 10;
+static int index_skipped = 0;
+static int index_empty = 0;
+static double index_build_time = 0.0;
+static double index_memory_kb = 0.0;
 
 // The last search, kept so it can be written to the report
 static char last_query[LINE_LEN] = "";
@@ -1050,8 +1054,8 @@ static void build_index(void) {
 
     clock_t start = clock();
 
-    int skipped = 0;
-    int empty = 0;
+    index_skipped = 0;
+    index_empty = 0;
     long raw_words = 0;         // all words, including stopwords
     size_t word_bytes = 0;      // memory used to store the words themselves
 
@@ -1069,29 +1073,28 @@ static void build_index(void) {
 
         if (result < 0) {
             printf("Warning: cannot read '%s' - skipped.\n", doc->filename);
-            skipped++;
+           index_skipped++;
         } 
         else if (doc->total_terms == 0) {
             printf("Warning: '%s' is empty (no indexable terms).\n", doc->filename);
-            empty++;
+            index_empty++;
         }
     }
 
     // The index is ready: from now on searching is allowed.      
     index_built = 1;
 
-    double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
+    index_build_time = (double)(clock() - start) / CLOCKS_PER_SEC;
 
     // Rough memory estimate: bucket array + Terms + words + Postings
-    double memory_kb = ((double)sizeof g_index.buckets + (double)g_index.unique_terms * sizeof(Term) + (double)word_bytes + (double)g_index.total_postings * sizeof(Posting)) / 1024.0;
+    index_memory_kb = ((double)sizeof g_index.buckets + (double)g_index.unique_terms * sizeof(Term) + (double)word_bytes + (double)g_index.total_postings * sizeof(Posting)) / 1024.0;
 
-    printf("\nIndex built in %.4f s\n", seconds);
-    printf("\nDocuments    : %d (%d skipped, %d empty)\n", collection.count, skipped, empty);
+    printf("\nIndex built in %.4f s\n", index_build_time);
+    printf("\nDocuments    : %d (%d skipped, %d empty)\n", collection.count, index_skipped, index_empty);
     printf("Total terms  : %ld\n", g_index.total_terms);
     printf("Unique terms : %ld\n", g_index.unique_terms);
     printf("Postings     : %ld\n", g_index.total_postings);
-    printf("Memory used  : %.2f KB\n", memory_kb);
-
+    printf("Memory used  : %.2f KB\n", index_memory_kb);
     validate_collection(collection.count, raw_words);
 }
 
@@ -3436,14 +3439,52 @@ static void on_build_index_clicked(GtkButton *button, gpointer data){
 
           // Displays the index building result
           if(index_built){
-                    set_output(index_output, "The inverted index has been built successfully.");
-                    show_message("Index ready", "The inverted index has been built successfully.", GTK_MESSAGE_INFO);
+          char message[512];
+
+          g_snprintf(message, sizeof message, "Index built successfully!\n\nDocuments: %d\nSkipped: %d\nEmpty: %d\nTotal terms: %ld\nUnique terms: %ld\nPostings: %ld\nBuild time: %.4f seconds\nMemory used: %.2f KB",
+                     collection.count, index_skipped, index_empty, g_index.total_terms, g_index.unique_terms,
+                     g_index.total_postings, index_build_time, index_memory_kb);
+
+          set_output(index_output, message);
+          show_message("Index ready", "The inverted index has been built successfully.", GTK_MESSAGE_INFO);
           }else{
-                    set_output(index_output, "The index could not be built. Check the terminal output for details.");
-                    show_message("Index not built", "The index could not be built. Check the terminal output for details.", GTK_MESSAGE_ERROR);
-          }
+          set_output(index_output, "The index could not be built. Check the terminal output for details.");
+          show_message("Index not built", "The index could not be built. Check the terminal output for details.", GTK_MESSAGE_ERROR);
+    }
 }
 
+// Saves the current inverted index
+static void on_save_index_clicked(GtkButton *button, gpointer data){
+
+          (void)button;
+          (void)data;
+
+          if(!index_built){
+                    show_message("No index", "Build an index before saving it.", GTK_MESSAGE_WARNING);
+                    return;
+          }
+
+          save_index();
+
+          set_output(index_output, "Save operation completed. Check the terminal for the save status.");
+}
+
+// Loads a previously saved inverted index
+static void on_load_index_clicked(GtkButton *button, gpointer data){
+
+          (void)button;
+          (void)data;
+
+          load_index();
+
+          refresh_documents_view();
+
+          if(index_built){
+                    set_output(index_output, "Load operation completed. Check the terminal for details.");
+          }else{
+                    set_output(index_output, "No index was loaded. Check the terminal for details.");
+          }
+}
 
 //Opens a folder chooser and loads the selected document collection 
 
@@ -3663,11 +3704,18 @@ if(g_strcmp0(page, "Home") == 0){
 
 }else if(g_strcmp0(page, "Index") == 0){
           GtkWidget *panel = make_panel();
-          GtkWidget *button = gtk_button_new_with_label("Build Index");
 
-         g_signal_connect(button, "clicked", G_CALLBACK(on_build_index_clicked), NULL);
+          GtkWidget *build_button = gtk_button_new_with_label("Build Index");
+          GtkWidget *save_button = gtk_button_new_with_label("Save Index");
+          GtkWidget *load_button = gtk_button_new_with_label("Load Index");
 
-          gtk_box_pack_start(GTK_BOX(panel), button, FALSE, FALSE, 0);
+          g_signal_connect(build_button, "clicked", G_CALLBACK(on_build_index_clicked), NULL);
+          g_signal_connect(save_button, "clicked", G_CALLBACK(on_save_index_clicked), NULL);
+          g_signal_connect(load_button, "clicked", G_CALLBACK(on_load_index_clicked), NULL);
+
+          gtk_box_pack_start(GTK_BOX(panel), build_button, FALSE, FALSE, 0);
+          gtk_box_pack_start(GTK_BOX(panel), save_button, FALSE, FALSE, 0);
+          gtk_box_pack_start(GTK_BOX(panel), load_button, FALSE, FALSE, 0);
 
           // Displays index building results
           index_output = make_text_output(250);
