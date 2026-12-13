@@ -3523,6 +3523,21 @@ static GtkWidget *page_tag;
 static GtkWidget *workspace;
 static GtkWidget *page_content;
 
+
+/* Main GTK window */
+static GtkWidget *main_window;
+
+/* Widgets used by page callbacks */
+static GtkWidget *search_entry;
+static GtkWidget *search_output;
+
+static GtkWidget *documents_output;
+static GtkWidget *document_combo;
+
+static GtkWidget *index_output;
+static GtkWidget *statistics_output;
+
+
 // Removes the existing widgets from the dynamic page content area
 static void clear_page_content(void) {
    GList *children = gtk_container_get_children(GTK_CONTAINER(page_content));
@@ -3575,20 +3590,10 @@ void pages_show_page(const char *page){
 // Remove the previous page's content 
 clear_page_content();
 
-if(g_strcmp0(page, "Documents") == 0){
-      GtkWidget *heading = gtk_label_new("Document Collection");
-      gtk_label_set_xalign(GTK_LABEL(heading), 0.0f);
-      gtk_box_pack_start(GTK_BOX(page_content), heading, FALSE, FALSE, 0);
+if(g_strcmp0(page, "Home") == 0){
+      GtkWidget *panel = make_panel();
 
-       GtkWidget *note = gtk_label_new("Select a folder containing your .txt documents");
-       gtk_label_set_xalign(GTK_LABEL(note), 0.0f);
-       gtk_box_pack_start(GTK_BOX(page_content), note, FALSE, FALSE, 0);
-
-       GtkWidget *button = gtk_button_new_with_label("Choose Folder");
-
-       g_signal_connect(button, "clicked", G_CALLBACK(on_choose_folder_clicked), NULL);
-
-       gtk_box_pack_start(GTK_BOX(page_content), button, FALSE, FALSE, 0);
+          gtk_box_pack_start(GTK_)
 }else {
           //Temporary workspace panel for the remaining pages 
           GtkWidget *placeholder = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
