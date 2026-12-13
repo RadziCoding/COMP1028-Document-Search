@@ -3440,16 +3440,11 @@ static void on_build_index_clicked(GtkButton *button, gpointer data){
           // Builds the inverted index
           build_index();
 
-         // Refreshes the document list
-          refresh_documents_view();
-
           // Displays the index building result
           if(index_built){
           char message[512];
 
-          g_snprintf(message, sizeof message, "Index built successfully!\n\nDocuments: %d\nSkipped: %d\nEmpty: %d\nTotal terms: %ld\nUnique terms: %ld\nPostings: %ld\nBuild time: %.4f seconds\nMemory used: %.2f KB",
-                     collection.count, index_skipped, index_empty, g_index.total_terms, g_index.unique_terms,
-                     g_index.total_postings, index_build_time, index_memory_kb);
+          g_snprintf(message, sizeof message, "Index built successfully!\n\nDocuments: %d\nSkipped: %d\nEmpty: %d\nTotal terms: %ld\nUnique terms: %ld\nPostings: %ld\nBuild time: %.4f seconds\nMemory used: %.2f KB",collection.count, index_skipped, index_empty, g_index.total_terms, g_index.unique_terms,g_index.total_postings, index_build_time, index_memory_kb);
 
           set_output(index_output, message);
           show_message("Index ready", "The inverted index has been built successfully.", GTK_MESSAGE_INFO);
@@ -3482,8 +3477,6 @@ static void on_load_index_clicked(GtkButton *button, gpointer data){
           (void)data;
 
           load_index();
-
-          refresh_documents_view();
 
           if(index_built){
                     set_output(index_output, "Load operation completed. Check the terminal for details.");
@@ -3694,13 +3687,30 @@ void pages_show_page(const char *page){
 
        refresh_documents_view();
        
-    }else if (g_strcmp0(page, "Index") == 0){
-    title = "Index";
-    description = "Build, save or load the inverted index.";
-            
-    }else if (g_strcmp0(page,"Statistics") == 0){
-    title = "Statistics";
-    description = "Review collection and index statistics";
+    
+}else if(g_strcmp0(page, "Index") == 0){
+          GtkWidget *panel = make_panel();
+
+          GtkWidget *heading = make_label("Index Management", "section-title");
+          gtk_box_pack_start(GTK_BOX(panel), heading, FALSE, FALSE, 0);
+
+          GtkWidget *note = make_label("Build an inverted index from the loaded document collection or manage a previously saved index.", "body-copy");
+          gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
+          gtk_box_pack_start(GTK_BOX(panel), note, FALSE, FALSE, 0);
+
+          GtkWidget *build_button = make_button("Build Index", G_CALLBACK(on_build_index_clicked));
+          GtkWidget *save_button = make_button("Save Index", G_CALLBACK(on_save_index_clicked));
+          GtkWidget *load_button = make_button("Load Index", G_CALLBACK(on_load_index_clicked));
+
+          gtk_box_pack_start(GTK_BOX(panel), build_button, FALSE, FALSE, 0);
+          gtk_box_pack_start(GTK_BOX(panel), save_button, FALSE, FALSE, 0);
+          gtk_box_pack_start(GTK_BOX(panel), load_button, FALSE, FALSE, 0);
+
+          index_output = make_text_output(250);
+          gtk_box_pack_start(GTK_BOX(panel), index_output, TRUE, TRUE, 0);
+
+          gtk_box_pack_start(GTK_BOX(page_content), panel, TRUE, TRUE, 8);
+
             
     }else if(g_strcmp0(page, "Evaluation") == 0){
     title = "Evaluation";
