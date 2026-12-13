@@ -3875,34 +3875,78 @@ void pages_show_page(const char *page) {
             GTK_BOX(page_content), panel, TRUE, TRUE, 8
         );
 
+   } else if (
+    g_strcmp0(page, "Search") == 0 ||
+    g_strcmp0(page, "Statistics") == 0 ||
+    g_strcmp0(page, "Evaluation") == 0 ||
+    g_strcmp0(page, "Settings") == 0
+) {
+
+    const char *message;
+
+    if (g_strcmp0(page, "Search") == 0) {
+
+        message =
+            "Search controls and ranked document results "
+            "will be available here.";
+
+    } else if (g_strcmp0(page, "Statistics") == 0) {
+
+        message =
+            "Collection statistics and indexing information "
+            "will be displayed here.";
+
+    } else if (g_strcmp0(page, "Evaluation") == 0) {
+
+        message =
+            "Retrieval evaluation results, including precision, "
+            "recall and MRR, will be displayed here.";
+
     } else {
 
-        // Temporary placeholder for pages not implemented yet.
-        GtkWidget *panel = make_panel();
-
-        GtkWidget *heading =
-            make_label(title, "section-title");
-
-        GtkWidget *note =
-            make_label(
-                "Controls and results for this section will appear here.",
-                "body-copy"
-            );
-
-        gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
-
-        gtk_box_pack_start(
-            GTK_BOX(panel), heading, FALSE, FALSE, 0
-        );
-
-        gtk_box_pack_start(
-            GTK_BOX(panel), note, FALSE, FALSE, 0
-        );
-
-        gtk_box_pack_start(
-            GTK_BOX(page_content), panel, TRUE, TRUE, 8
-        );
+        message =
+            "Retrieval preferences and configuration options "
+            "will be available here.";
     }
+
+    GtkWidget *panel = make_panel();
+
+    GtkWidget *heading =
+        make_label(title, "section-title");
+
+    GtkWidget *note =
+        make_label(message, "body-copy");
+
+    gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
+
+    gtk_box_pack_start(
+        GTK_BOX(panel), heading, FALSE, FALSE, 0
+    );
+
+    gtk_box_pack_start(
+        GTK_BOX(panel), note, FALSE, FALSE, 0
+    );
+
+    gtk_box_pack_start(
+        GTK_BOX(page_content), panel, TRUE, TRUE, 8
+    );
+
+} else {
+
+    // Handle an unexpected page name.
+    GtkWidget *panel = make_panel();
+
+    GtkWidget *note =
+        make_label("Page not found.", "body-copy");
+
+    gtk_box_pack_start(
+        GTK_BOX(panel), note, FALSE, FALSE, 0
+    );
+
+    gtk_box_pack_start(
+        GTK_BOX(page_content), panel, TRUE, TRUE, 8
+    );
+}
 
     // Display the newly created page.
     gtk_widget_show_all(page_content);
