@@ -775,11 +775,77 @@ static int grow_docs(Document **docs, int *capacity) {
 
     return 1;
 }
+/* Recursively collect .txt files from a folder and all its subfolders. The filename stored for each document trees from exhausting the stack. */
+static int find_txt_files_recursive(const char *root, const char *current, const char *relative, Document **docs, int *count, int *capacity, int *skip_long, int depth){
+          // Prevent exceessively deep directory trees from exhausting the stack.
+          if (depth > 64){
+              return 1;
+          }
+        DIR *dir = opendir(current);
+          if(dir == NULL){
+                    return 1;
+          }
+          struct dirent *entry 
+          while ((entry = readdir(dir)) != NULL){
+                    if(strcmp(entry->d_name, ".") ==0 || strcmp(entry->d_name, "..") == 0) {
+                              continue;
+                    }
+                    char child_path[PATH_LEN];
+                    char child_relative[PATH_LEN];
 
+                    int path_len = snprint(child_path, sizeof child_path, "%s/%s", current, entry->d_name);
+                    int rel_len;
 
-/* List the .txt files in a folder into a new array of Documents.
-   Returns 1 on success (the count may be 0), 0 on failure.
-   The caller must free(*out_docs). */
+                    if(relative[0] == '\0'){
+                              rel_len = snprint(child_relative, sizeof child_relative, "%s", entry->d_name);
+                    }else {
+                          rel_len = snprint(child_relative, sizeof child_relative, "%s/%s", relative, entry->d_name);    
+                    }
+                    if (path_len < 0 || path_len >= (int)sizeof child_path || rel_len < 0 || rel_len >= (int)sizeof child_relative){
+                              (*skip_long)++;
+                              continue;
+                    }
+
+                    struct stat st;
+                    if (stat(child_path, &st) != 0) {
+                              continue;
+                    }
+
+                    if (S_ISDIR(st.st_mode)){
+                              if(!find_txt_files_recursive(root, child_path, child_relative, docs, count, caapcity, skip_long, depth + 1)) {
+                                        closedir(dir);
+                                        return 0;
+                              }
+                              continue;
+                    }
+                    if (!S_ISREG(st.st_mode) || !has_txt_extension(entry->d_name)){
+                              continue;
+                    }
+
+                    if(strlen(child_relative) >= NAME_LEN){
+                              (*skip_long)++;
+                              continue;
+                    }
+
+                    if(*count >= *capacity && !grow_docs(docs, capacity)){
+                              printf("Out of memory.\n");
+                              closedir(dir);
+                              return 0;
+                    }
+
+                    Document *doc = &(*docs)[*count];
+                    memset(doc, 0, sizeof *doc);
+
+                    snprintf(doc->filename, sizeof doc->filename, "%s", child_relative);
+                    snprintf(doc->path, sizeof doc->path, "%s", child_path);
+                    (*count)++;
+          }
+          closedir(dir);
+          (void)root;
+          return 1;
+}
+
+/* List all .txt files under folder, including nested subfolders. Returns 1 on success, 0 if memory allocation fails. The caller must free(*out_docs). */
 static int find_txt_files(const char *folder, Document **out_docs, int *out_count) {
 
     DIR *dir = opendir(folder);
@@ -793,59 +859,14 @@ static int find_txt_files(const char *folder, Document **out_docs, int *out_coun
     int count = 0;
     int capacity = 0;
     int skip_long = 0;
-    int skip_notfile = 0;
 
-    struct dirent *entry;
-
-    while ((entry = readdir(dir)) != NULL) {
-
-        if (!has_txt_extension(entry->d_name)) {
-            continue;
-        }
-
-        if (strlen(entry->d_name) >= NAME_LEN) {
-            skip_long++;
-            continue;
-        }
-
-        // Full path = folder + "/" + file name
-        char path[PATH_LEN];
-
-        snprintf(path, sizeof path, "%s/%s", folder, entry->d_name);
-
-        // Make sure it is a normal file (not a sub-folder named "x.txt")
-        struct stat st;
-
-        if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
-            skip_notfile++;
-            continue;
-        }
-
-        if (count >= capacity && !grow_docs(&docs, &capacity)) {
-            printf("Out of memory.\n");
-            free(docs);
-            closedir(dir);
-            return 0;
-        }
-
-        // Fill in the new Document (its ID is set later, after sorting)
-        Document *doc = &docs[count];
-
-        memset(doc, 0, sizeof *doc);
-        snprintf(doc->filename, sizeof doc->filename, "%s", entry->d_name);
-        snprintf(doc->path, sizeof doc->path, "%s", path);
-
-        count++;
+    if (!find_txt_files_recursive(folder, folder, "", &docs, &count, &capacity, &skip_long, 0)) {
+              free(docs);
+              return 0;
     }
-
-    closedir(dir);
 
     if (skip_long > 0) {
         printf("Warning: %d file(s) skipped because the name is too long.\n", skip_long);
-    }
-
-    if (skip_notfile > 0) {
-        printf("Warning: %d file(s) skipped because they are not regular files.\n", skip_notfile);
     }
 
     *out_docs = docs;
