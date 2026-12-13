@@ -3310,24 +3310,30 @@ static GtkWidgetn *make_panel(void){
           return box;
 }
 
-static GtkWidget *make_text_output(gint height){
-          GtkWidget *view = gtk_text_view_new();
+static GtkWidget *make_text_output(gint height) {
+    GtkWidget *view = gtk_text_view_new();
 
-          gtk_text_view_set_editable(GTK_TEXT_VIEW(view), FALSE);
-          gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(view), FALSE);
-          gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(view), GTK_WRAP_WORD_CHAR);
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(view), FALSE);
+    gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(view), FALSE);
 
-          gtk_widget_set_size_request(view, -1, height);
+    /* Keep columns aligned and allow horizontal scrolling. */
+    gtk_text_view_set_monospace(GTK_TEXT_VIEW(view), TRUE);
+    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(view), GTK_WRAP_NONE);
 
-          GtkWidge *scroll = gtk_scrolled_window_new(NULL, NULL);
+    GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
 
-          gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+    gtk_widget_set_size_request(scroll, -1, height);
 
-          gtk_container_add(GTK_CONTAINER(scroll), view);
+    gtk_scrolled_window_set_policy(
+        GTK_SCROLLED_WINDOW(scroll),
+        GTK_POLICY_AUTOMATIC,
+        GTK_POLICY_AUTOMATIC
+    );
 
-          return scroll;
+    gtk_container_add(GTK_CONTAINER(scroll), view);
+
+    return scroll;
 }
-
 static GtkTextView *text_view_from_scroll(GtkWidget *scroll) {
     GList *children = gtk_container_get_children(GTK_CONTAINER(scroll));
     GtkWidget *view = children ? GTK_WIDGET(children->data) : NULL;
@@ -3374,120 +3380,136 @@ static void on_page_selected(const char *page, gpointer user_data){
 }
 /* ---------- Documents page ---------- */
 // Refreshes the document list and teh document selection dropdown.
+static void refresh_documents_view(void) {
+    if (!documents_output) return;
 
-static void refresh_documents_view(void){
-          if(!documents_output) return;
+    GString *s = g_string_new(NULL);
 
-          GString *s = g_string_new(NULL);
+    if (collection.count == 0) {g_string_append( s, "No collection loaded.\n", "Choose a folder containing .txt files.");
+    } else {g_string_append_printf(s,"Folder: %s\nDocuments loaded: %d\n\n",collection.folder,collection.count);
 
-          if(collection.count == 0) {
-                    append_line(s, "No collection loaded. Choose a folder containing .txt files.");
-                    }else {
-                    g_string_append_printf("Folder: %s \nDocument loaded: %d\n\n", collection.folder, collection.count);
-                    g_string_append("ID   Filename                         Terms        Unique terms\n");
-                    g_string_append(s, "-----------------------------------------------------------------\n");
+        g_string_append( s, "ID    Filename                          Terms       Unique terms\n");
 
-                    for (int i = 0; i < collection.count; i++){
-                              g_string_append_printf(s, "%-6d %-32.32s %-11ld %ld\n", collection.docs[i].id, collection.docs[i].id, collection.docs[i].filename, collection.docs[i].total_name, collection.docs[i].unique_terms);
-                      }
-                    }
+        g_string_append(
+            s,
+            "-------------------------------------------------------------------\n");
 
-set_output(documents_output, s->str);
-g_string_free(s, TRUE);
-if (document_combo){
-          gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(document_combo));
-          for (int i = 0; i < collection.count; i++){
-                    char label[512];
+        for (int i = 0; i < collection.count; i++) { g_string_append_printf(s, "%-5d %-34.34s %-11ld %ld\n",collection.docs[i].id,collection.docs[i].filename,collection.docs[i].total_terms,collection.docs[i].unique_terms);
+        }
+    }
 
-                    g_snprintf(label, sizeof label, "%d — %s", i, collection.docs[i].filename);
+    set_output(documents_output, s->str);
+    g_string_free(s, TRUE);
 
-                    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(document_combo), label);
-          }
-                   gtk_combo_box_set_active(GTK_COMBO_BOX(document_combo), collection.count > 0 ? 0 : 1);
-          
-     }
+    if (document_combo) {gtk_combo_box_text_remove_all( GTK_COMBO_BOX_TEXT(document_combo));
+
+        for (int i = 0; i < collection.count; i++) {
+            char label[512];
+
+            g_snprintf(label,sizeof label,"%d - %s",collection.docs[i].id,collection.docs[i].filename);
+
+            gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(document_combo),label);
+        }
+
+        gtk_combo_box_set_active(GTK_COMBO_BOX(document_combo),collection.count > 0 ? 0 : -1);
+    }
 }
-
 //Opens a folder chooser and loads the selected document collection 
-static void on_choose_folder_clicked(GtkButton *button, gpointer user_data) {
+
+static void on_choose_folder_clicked(GtkButton *button, gpointer user_data){
+
           (void)user_data;
 
-// gets main app window 
-  GtkWidget *parent = gtk_widget_get_toplevel(GTK_WIDGET(button));
+          // Gets the main application window
+          GtkWidget *parent = gtk_widget_get_toplevel(GTK_WIDGET(button));
 
-// Creates the folder selection dialog  
+          // Creates the folder selection dialog
           GtkWidget *dialog = gtk_file_chooser_dialog_new("Select Document Folder", GTK_WINDOW(parent), GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, "_Cancel", GTK_RESPONSE_CANCEL, "_Select", GTK_RESPONSE_ACCEPT, NULL);
-          
-     if(gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT){
-               char *folder = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
-               
-               int count = load_collection_from_folder(folder);
 
-               g_free(folder);
-if (count > 0) {
-            char message[160];
+          if(gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT){
+                    char *folder = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
 
-            g_snprintf(message, sizeof message, "%d document(s) loaded successfully.\n", "You can now build the index from the Index page.",
-                count);
+                    // Loads the selected document collection
+                    int count = load_collection_from_folder(folder);
 
-            show_message(
-                "Documents Loaded",
-                message,
-                GTK_MESSAGE_INFO);
+                    g_free(folder);
 
-            refresh_documents_view();
+                    if(count > 0){
+                              char message[160];
 
-        } else {
-            show_message(
-                "Load Failed",
-                "No .txt documents were loaded. "
-                "Please check the selected folder.",
-                GTK_MESSAGE_WARNING);
-        }
-     }
+                              g_snprintf(message, sizeof message, "%d document(s) loaded successfully.\nYou can now build the index from the Index page.", count);
+
+                              show_message("Documents Loaded", message, GTK_MESSAGE_INFO);
+
+                              // Refreshes the document list
+                              refresh_documents_view();
+
+                    }else{
+                              show_message("Load Failed", "No .txt documents were loaded. Please check the selected folder.", GTK_MESSAGE_WARNING);
+                    }
+          }
+
+          // Closes the folder selection dialog
           gtk_widget_destroy(dialog);
 }
+
+
 
 static void on_view_document_clicked(GtkButton *button, gpointer data){
 
           (void)button;
           (void)data;
 
+          // Checks whether a document collection has been loaded
           if(!collection.count || !document_combo){
-                show_message("No documents", "Load a document collection first.", GTK_MESSAGE_WARNING);
+                    show_message("No documents", "Load a document collection first.", GTK_MESSAGE_WARNING);
                     return;
           }
+
+          // Gets the selected document from the dropdown menu
           int id = gtk_combo_box_get_active(GTK_COMBO_BOX(document_combo));
 
-          if (id < 0 || id >= collection.count) return;
+          if(id < 0 || id >= collection.count){
+                    show_message("No document selected", "Please select a document to preview.", GTK_MESSAGE_WARNING);
+                    return;
+          }
 
-          Document *d = &collection.count[id];
+          // Retrieves the selected document
+          Document *d = &collection.docs[id];
 
           long len = 0;
           char *contents = read_file(d->path, &len);
 
-          if(!contents){show_message("Read error", "The selected document could not be opended.", GTK_MESSAGE_ERROR);
-                       return;
-                       }
+          if(!contents){
+                    show_message("Read error", "The selected document could not be opened.", GTK_MESSAGE_ERROR);
+                    return;
+          }
+
+          // Creates the document preview output
           GString *s = g_string_new(NULL);
 
-          g_string_append_printf(s, "%s\nID: %d    Size: %ld bytes    Terms: %ld    Unique: %ld\n\n", d->filename, d->id, len, d->total_terms, d->unique_terms);
+          g_string_append_printf(s, "%s\nID: %d    Size: %ld bytes    Terms: %ld    Unique: %ld\n\n",
+                                 d->filename, d->id, len, d->total_terms, d->unique_terms);
 
+          // Displays the document contents
           if(len == 0){
                     g_string_append(s, "(Empty document)");
           }else{
-                    g_string_append(s, contents, (gssize)(len > 1200 ? 1200 : len));
+                    g_string_append_len(s, contents, (gssize)(len > 12000 ? 12000 : len));
 
                     if(len > 12000){
-                              g_string_append(s,  "\n\n[Preview truncated at 12,000 bytes]");
+                              g_string_append(s, "\n\n[Preview truncated at 12,000 bytes]");
                     }
           }
 
+          // Updates the document preview area
           set_output(documents_output, s->str);
 
+          // Releases allocated memory
           g_string_free(s, TRUE);
           free(contents);
 }
+
 
 // Main window 
 static void activate(GtkApplication *app, gpointer user_data){
