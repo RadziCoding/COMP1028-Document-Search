@@ -3284,15 +3284,17 @@ GtkWidget *sidebar_create(PageNavigateFunc navigate, gpointer user_data);
 void styles_apply(GtkWidget *window);
 
 /* ---------- Common GUI helpers ---------- */
+
 static GtkWidget *make_label(const char *text, const char *css_class){
           GtkWidget *label = gtk_label_new(text);
-          gtk_label_set_xalign(GTK_LABEl(label), 0.0f);
+          gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
 
           if (css_class) {
                     gtk_style_context_add_class(gtk_widget_get_style_context(label), css_class);
-                    }
+          }
           return label;
 }
+
 
 static GtkWidget *make_button(const char *text, GCallback callback){
           GtkWidget *button = gtk_button_new_with_label(text);
@@ -3303,7 +3305,8 @@ static GtkWidget *make_button(const char *text, GCallback callback){
           return button;
 }
 
-static GtkWidgetn *make_panel(void){
+
+static GtkWidget *make_panel(void){
           GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
 
           gtk_container_set_border_width(GTK_CONTAINER(box), 16);
@@ -3312,6 +3315,7 @@ static GtkWidgetn *make_panel(void){
 
           return box;
 }
+
 
 static GtkWidget *make_text_output(gint height) {
     GtkWidget *view = gtk_text_view_new();
@@ -3361,10 +3365,12 @@ static void set_output(GtkWidget *scroll, const char *text) {
           }
 }
 
+
 static void append_line(GString *s, const char *line){
           g_string_append(s, line ? line: "");
-          g_string_append_c(s, '/n');
+          g_string_append_c(s, '\n');
 }
+
 
 static void show_message(const char *title, const char *message, GtkMessageType type){
           GtkWidget *dialog = gtk_message_dialog_new(GTK_WINDOW(main_window), GTK_DIALOG_MODAL, type, GTK_BUTTONS_OK, "%s", message);
