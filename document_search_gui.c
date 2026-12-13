@@ -3414,6 +3414,37 @@ static void refresh_documents_view(void) {
         gtk_combo_box_set_active(GTK_COMBO_BOX(document_combo),collection.count > 0 ? 0 : -1);
     }
 }
+
+
+// Builds the inverted index for the loaded document collection
+static void on_build_index_clicked(GtkButton *button, gpointer data){
+
+          (void)button;
+          (void)data;
+
+          // Checks whether a document collection has been loaded
+          if(!collection.count){
+                    show_message("No collection", "Load a folder of .txt documents on the Documents page first.", GTK_MESSAGE_WARNING);
+                    return;
+          }
+
+          // Builds the inverted index
+          build_index();
+
+         // Refreshes the document list
+          refresh_documents_view();
+
+          // Displays the index building result
+          if(index_built){
+                    set_output(index_output, "The inverted index has been built successfully.");
+                    show_message("Index ready", "The inverted index has been built successfully.", GTK_MESSAGE_INFO);
+          }else{
+                    set_output(index_output, "The index could not be built. Check the terminal output for details.");
+                    show_message("Index not built", "The index could not be built. Check the terminal output for details.", GTK_MESSAGE_ERROR);
+          }
+}
+
+
 //Opens a folder chooser and loads the selected document collection 
 
 static void on_choose_folder_clicked(GtkButton *button, gpointer user_data){
@@ -3629,6 +3660,20 @@ if(g_strcmp0(page, "Home") == 0){
       GtkWidget *panel = make_panel();
 
           gtk_box_pack_start(GTK_)
+
+}else if(g_strcmp0(page, "Index") == 0){
+          GtkWidget *panel = make_panel();
+          GtkWidget *button = gtk_button_new_with_label("Build Index");
+
+         g_signal_connect(button, "clicked", G_CALLBACK(on_build_index_clicked), NULL);
+
+          gtk_box_pack_start(GTK_BOX(panel), button, FALSE, FALSE, 0);
+
+          // Displays index building results
+          index_output = make_text_output(250);
+          gtk_box_pack_start(GTK_BOX(panel), index_output, TRUE, TRUE, 0);
+
+          gtk_box_pack_start(GTK_BOX(page_content), panel, TRUE, TRUE, 8);
 }else {
           //Temporary workspace panel for the remaining pages 
           GtkWidget *placeholder = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
