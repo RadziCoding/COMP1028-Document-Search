@@ -3373,6 +3373,7 @@ static void on_page_selected(const char *page, gpointer user_data){
   pages_show_page(page);
 }
 /* ---------- Documents page ---------- */
+// Refreshes the document list and teh document selection dropdown.
 
 static void refresh_documents_view(void){
           if(!documents_output) return;
@@ -3386,7 +3387,7 @@ static void refresh_documents_view(void){
                     g_string_append("ID   Filename                         Terms        Unique terms\n");
                     g_string_append(s, "-----------------------------------------------------------------\n");
 
-                    for (int i = 0; i < colelction.count; i++){
+                    for (int i = 0; i < collection.count; i++){
                               g_string_append_printf(s, "%-6d %-32.32s %-11ld %ld\n", collection.docs[i].id, collection.docs[i].id, collection.docs[i].filename, collection.docs[i].total_name, collection.docs[i].unique_terms);
                       }
                     }
@@ -3402,10 +3403,7 @@ if (document_combo){
 
                     gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(document_combo), label);
           }
-                    if(collection.count > 0){
-                              gtk_combo_box_set_active((document_combo), 0);
-                              
-                    }
+                   gtk_combo_box_set_active(GTK_COMBO_BOX(document_combo), collection.count > 0 ? 0 : 1);
           
      }
 }
@@ -3413,6 +3411,7 @@ if (document_combo){
 //Opens a folder chooser and loads the selected document collection 
 static void on_choose_folder_clicked(GtkButton *button, gpointer user_data) {
           (void)user_data;
+
 // gets main app window 
   GtkWidget *parent = gtk_widget_get_toplevel(GTK_WIDGET(button));
 
@@ -3425,12 +3424,26 @@ static void on_choose_folder_clicked(GtkButton *button, gpointer user_data) {
                int count = load_collection_from_folder(folder);
 
                g_free(folder);
+if (count > 0) {
+            char message[160];
 
-               if(count > 0){
-                          show_message("Documents loaded", "The document collection was loaded successfully. Build the index before searching.", GTK_MESSAGE_INFO);
-                         refresh_documents_view();
-                          }else {
-                         show_message("Load failed", "No .txt documents were loaded. Check the selected folder.", GTK_MESSAGE_WARNING);
+            g_snprintf(message, sizeof message, "%d document(s) loaded successfully.\n", "You can now build the index from the Index page.",
+                count);
+
+            show_message(
+                "Documents Loaded",
+                message,
+                GTK_MESSAGE_INFO);
+
+            refresh_documents_view();
+
+        } else {
+            show_message(
+                "Load Failed",
+                "No .txt documents were loaded. "
+                "Please check the selected folder.",
+                GTK_MESSAGE_WARNING);
+        }
      }
           gtk_widget_destroy(dialog);
 }
