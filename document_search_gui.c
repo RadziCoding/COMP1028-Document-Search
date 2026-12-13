@@ -3258,17 +3258,114 @@ static void run_menu(void) {
     } while (choice != 0);
 }  
 
-//GTK library and function declarations required by the GUI
+/* ---------------- GTK3 FRONTEND ---------------- */
 #include <gtk/gtk.h>
 typedef void (*PageNavigateFunc) (const char *page, gpointer user_data);
 
+static GtkWidget *page_title, *page_description, *page_tag;
+static GtkWidget *workspace, *page_content;
+static GtkWidget *main_window;
+
+/* Widgets whose values are needed by callback and are recreated whenever the user navigates to another page. */
+static GtkWidget *search_entry, *search_output;
+static GtkWidget *documents_output, *document_combo;
+static GtkWidget *index_output, *statistics_output;
+static GtkWidget *queries_path_entry, *qrels_path_entry, *evaluation_k;
+static GtkWidget *evaluation_output, *benchmark_entry, *benchmark_runs;
+static GtkWidget *settings_results, *settings_scoring, *settings_stopwords;
+static GtkWidget *settings_status;
+
 GtkWidget *pages_create(void);
-
 void pages_show_page(const char *page);
-
 GtkWidget *sidebar_create(PageNavigateFunc navigate, gpointer user_data);
-
 void styles_apply(GtkWidget *window);
+
+/* ---------- Common GUI helpers ---------- */
+static GtkWidget *make_label(const char *text, const char *css_class){
+          GtkWidget *label = gtk_label_new(text);
+          gtk_label_set_xalign(GTK_LABEl(label), 0.0f);
+
+          if (css_class) {
+                    gtk_style_context_add_class(gtk_widget_get_style_context(label), css_class);
+                    }
+          return label;
+}
+
+static GtkWidget *make_button(const char *text, GCallback callback){
+          GtkWidget *button = gtk_button_new_with_label(text);
+
+          if(callback){
+                    g_signal_connect(button, "clicked", callback, NULL);
+          }
+          return button;
+}
+
+static GtkWidgetn *make_panel(void){
+          GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+
+          gtk_container_set_border_width(GTK_CONTAINER(box), 16);
+
+          gtk_style_context_add_class(gtk_widget_get_style_context(box), "panel");
+
+          return box;
+}
+
+static GtkWidget *make_text_output(gint height){
+          GtkWidget *view = gtk_text_view_new();
+
+          gtk_text_view_set_editable(GTK_TEXT_VIEW(view), FALSE);
+          gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(view), FALSE);
+          gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(view), GTK_WRAP_WORD_CHAR);
+
+          gtk_widget_set_size_request(view, -1, height);
+
+          GtkWidge *scroll = gtk_scrolled_window_new(NULL, NULL);
+
+          gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+
+          gtk_container_add(GTK_CONTAINER(scroll), view);
+
+          return scroll;
+}
+
+static GtkTextView *text_view_from_scroll(GtkWidget *scroll) {
+    GList *children = gtk_container_get_children(GTK_CONTAINER(scroll));
+    GtkWidget *view = children ? GTK_WIDGET(children->data) : NULL;
+    
+    g_list_free(children);
+
+    if (!view || !GTK_IS_TEXT_VIEW(view)) {
+        return NULL;
+    }
+          return GTK_TEXT_VIEW(view);
+}
+
+static void set_output(GtkWidget *scroll, const char *text) {
+          if (!scroll) {
+                    return;
+          }
+
+          GtkTextView *view = text_view_from_scroll(scroll);
+
+          if(view) {
+                    gtk_text_buffer_set_text(gtk_text_view_get_buffer(view), text ? text: "", -1);
+          }
+}
+
+static void append_line(GString *s, const char *line){
+          g_string_append(s, line ? line: "");
+          g_string_append_c(s, '/n');
+}
+
+static void show_message(const char *title, const char *message, GtkMessageType type){
+          GtkWidget *dialog = gtk_message_dialog_new(GTK_WINDOW(main_window), GTK_DIALOG_MODAL, type, GTK_BUTTONS_OK, "%s", message);
+
+          gtk_window_set_title(GTK_WINDOW(dialog), title);
+
+          gtk_dialog_run(GTK_DIALOG(dialog));
+          gtk_widget_destroy(dialog);
+}
+
 
 // Page navigation callback
 static void on_page_selected(const char *page, gpointer user_data){
