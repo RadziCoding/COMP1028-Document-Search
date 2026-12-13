@@ -3658,8 +3658,8 @@ static void clear_page_content(void) {
     );
 
     // Destroy each widget in the list.
-    for (GList *item = choldren; item != NULL; item = item->next){
-        gtk_widget_destroy(GTK_WIDGET(item_>data))
+    for (GList *item = children; item != NULL; item = item->next){
+        gtk_widget_destroy(GTK_WIDGET(item->data))
     }
 
     // Free the list after destroying its widgets.
@@ -3675,7 +3675,7 @@ static void clear_page_content(void) {
     document_combo = NULL;
 
     index_output = NULL;
-    statistics_outpit = NULL;
+    statistics_output = NULL;
 }
 
 
@@ -3825,23 +3825,6 @@ GtkWidget *pages_create(void) {
 page_content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
 gtk_box_pack_start(GTK_BOX(workspace), page_content, TRUE, TRUE, 8);
           
-// page related controls and results 
-  GtkWidget *placeholder = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
-  gtk_container_set_border_width(GTK_CONTAINER(placeholder), 22);
-  gtk_style_context_add_class(gtk_widget_get_style_context(placeholder), "panel");
-
-// Heading for workspace panel
-  GtkWidget *heading = gtk_label_new("Workspace");
-  gtk_label_set_xalign(GTK_LABEL(heading), 0.0f);
-  gtk_style_context_add_class(gtk_widget_get_style_context(heading), "section-title");
-  gtk_box_pack_start(GTK_BOX(placeholder), heading, FALSE, FALSE, 0);
-
-// Intro text for the workspace area 
-  GtkWidget *note = gtk_label_new("This area will contain the controls and results for the selected section.");
-  gtk_label_set_xalign(GTK_LABEL(note), 0.0f);
-  gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
-  gtk_style_context_add_class(gtk_widget_get_style_context(note), "body-copy");
-  gtk_box_pack_start(GTK_BOX(placeholder), note, FALSE, FALSE, 0);
 
   gtk_box_pack_start(GTK_BOX(page_content), placeholder, FALSE, FALSE, 8);
 // Sets Home as default page when app launches initially
