@@ -3646,12 +3646,36 @@ static GtkWidget *statistics_output;
 
 // Removes the existing widgets from the dynamic page content area
 static void clear_page_content(void) {
-   GList *children = gtk_container_get_children(GTK_CONTAINER(page_content));
-   
-   for (GList *item = children; item != NULL; item = item ->next){
-             gtk_widget_destroy(GTK_WIDGET(item->data));
-   } 
-   g_list_free(children);
+    
+    // Do not try to access the container before it has been created.
+    if (page_content == NULL){
+        return;
+    }
+
+    // Get a list of all widgests currently inside page_content.
+    GList *children = gtk_container_get_children(
+    GTK_CONTAINER(page_content)
+    );
+
+    // Destroy each widget in the list.
+    for (GList *item = choldren; item != NULL; item = item->next){
+        gtk_widget_destroy(GTK_WIDGET(item_>data))
+    }
+
+    // Free the list after destroying its widgets.
+    g_list_free(children);
+
+    // These pointers referred to widgets that have now been destroyed.
+    // Reset them so they cannot be accidentally be reused
+
+    search_entry = NULL;
+    search_output = NULL;
+
+    documents_output = NULL;
+    document_combo = NULL;
+
+    index_output = NULL;
+    statistics_outpit = NULL;
 }
 
 
