@@ -3679,120 +3679,233 @@ static void clear_page_content(void) {
 }
 
 
- //Sets default content before checking which page ahs been selected 
-void pages_show_page(const char *page){
-  const char *title = "DOCUMENT RETRIEVAL";
-  const char *description = "Your document retrieval workspace";
+void pages_show_page(const char *page) {
 
-  if (g_strcmp0(page, "Home") == 0) {
-    title = "Document Retrieval";
-    description = "A workspace for document indexing, search and information retrieval";
-            
-    } else if (g_strcmp0(page, "Search") == 0){
-    title = "Search";
-    description = "Search the loaded collection and inspect the the ranked results";
-            
-     }else if(g_strcmp0(page, "Documents") == 0){
-     GtkWidget *panel = make_panel();
+    // Default page information.
+    const char *title = "Document Retrieval";
+    const char *description =
+        "Your document retrieval workspace";
 
-      GtkWidget *choose_button = make_button("Choose Document Folder", G_CALLBACK(on_choose_folder_clicked));
-      gtk_box_pack_start(GTK_BOX(panel), choose_button, FALSE, FALSE, 0);
+    // Determine which page the user selected.
+    if (g_strcmp0(page, "Home") == 0) {
 
-       document_combo = gtk_combo_box_text_new();
-       gtk_box_pack_start(GTK_BOX(panel), document_combo, FALSE, FALSE, 0);
+        title = "Document Retrieval";
+        description =
+            "A workspace for document indexing, search and information retrieval";
 
-       GtkWidget *view_button = make_button("View Selected Document", G_CALLBACK(on_view_document_clicked));
-        gtk_box_pack_start(GTK_BOX(panel), view_button, FALSE, FALSE, 0);
+    } else if (g_strcmp0(page, "Search") == 0) {
 
-       documents_output = make_text_output(300);
-       gtk_box_pack_start(GTK_BOX(panel), documents_output, TRUE, TRUE, 0);
+        title = "Search";
+        description =
+            "Search the loaded collection and inspect the ranked results";
 
-        gtk_box_pack_start(GTK_BOX(page_content), panel, TRUE, TRUE, 8);
+    } else if (g_strcmp0(page, "Documents") == 0) {
 
-       refresh_documents_view();
-       
-    
-}else if(g_strcmp0(page, "Index") == 0){
-          GtkWidget *panel = make_panel();
+        title = "Documents";
+        description =
+            "Load a document collection and view individual documents";
 
-          GtkWidget *heading = make_label("Index Management", "section-title");
-          gtk_box_pack_start(GTK_BOX(panel), heading, FALSE, FALSE, 0);
+    } else if (g_strcmp0(page, "Index") == 0) {
 
-          GtkWidget *note = make_label("Build an inverted index from the loaded document collection or manage a previously saved index.", "body-copy");
-          gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
-          gtk_box_pack_start(GTK_BOX(panel), note, FALSE, FALSE, 0);
+        title = "Index";
+        description =
+            "Build, save and load the inverted index";
 
-          GtkWidget *build_button = make_button("Build Index", G_CALLBACK(on_build_index_clicked));
-          GtkWidget *save_button = make_button("Save Index", G_CALLBACK(on_save_index_clicked));
-          GtkWidget *load_button = make_button("Load Index", G_CALLBACK(on_load_index_clicked));
+    } else if (g_strcmp0(page, "Statistics") == 0) {
 
-          gtk_box_pack_start(GTK_BOX(panel), build_button, FALSE, FALSE, 0);
-          gtk_box_pack_start(GTK_BOX(panel), save_button, FALSE, FALSE, 0);
-          gtk_box_pack_start(GTK_BOX(panel), load_button, FALSE, FALSE, 0);
+        title = "Statistics";
+        description =
+            "View collection and indexing statistics";
 
-          index_output = make_text_output(250);
-          gtk_box_pack_start(GTK_BOX(panel), index_output, TRUE, TRUE, 0);
+    } else if (g_strcmp0(page, "Evaluation") == 0) {
 
-          gtk_box_pack_start(GTK_BOX(page_content), panel, TRUE, TRUE, 8);
+        title = "Evaluation";
+        description =
+            "Review precision, recall and mean reciprocal rank";
 
-            
-    }else if(g_strcmp0(page, "Evaluation") == 0){
-    title = "Evaluation";
-    description = "Review precision, recall and mean reciprocal rank";
-            
-    }else if(g_strcmp0(page, "Settings") == 0){
-    title = "Settings";
-    description = "Configure retrieval mode and result preferences";
+    } else if (g_strcmp0(page, "Settings") == 0) {
+
+        title = "Settings";
+        description =
+            "Configure retrieval mode and result preferences";
     }
-  // Updates the visible labels with the content of the selected pages 
-  gtk_label_set_text(GTK_LABEL(page_title), title);
-  gtk_label_set_text(GTK_LABEL(page_description), description);
-  gtk_label_set_text(GTK_LABEL(page_tag), page);
 
-// Remove the previous page's content 
-clear_page_content();
+    // Update the page heading and description.
+    gtk_label_set_text(GTK_LABEL(page_title), title);
+    gtk_label_set_text(GTK_LABEL(page_description), description);
+    gtk_label_set_text(GTK_LABEL(page_tag), page);
 
-if(g_strcmp0(page, "Home") == 0){
-      GtkWidget *panel = make_panel();
+    // IMPORTANT: clear the old page BEFORE creating new widgets.
+    clear_page_content();
 
-          gtk_box_pack_start(GTK_)
+    // Build the selected page.
+    if (g_strcmp0(page, "Home") == 0) {
 
-}else if(g_strcmp0(page, "Index") == 0){
-          GtkWidget *panel = make_panel();
+        GtkWidget *panel = make_panel();
 
-          GtkWidget *build_button = gtk_button_new_with_label("Build Index");
-          GtkWidget *save_button = gtk_button_new_with_label("Save Index");
-          GtkWidget *load_button = gtk_button_new_with_label("Load Index");
+        GtkWidget *heading =
+            make_label("Welcome to the Document Retrieval System",
+                       "section-title");
 
-          g_signal_connect(build_button, "clicked", G_CALLBACK(on_build_index_clicked), NULL);
-          g_signal_connect(save_button, "clicked", G_CALLBACK(on_save_index_clicked), NULL);
-          g_signal_connect(load_button, "clicked", G_CALLBACK(on_load_index_clicked), NULL);
+        GtkWidget *note =
+            make_label(
+                "Use the navigation menu to load documents, "
+                "build an inverted index and explore information retrieval.",
+                "body-copy"
+            );
 
-          gtk_box_pack_start(GTK_BOX(panel), build_button, FALSE, FALSE, 0);
-          gtk_box_pack_start(GTK_BOX(panel), save_button, FALSE, FALSE, 0);
-          gtk_box_pack_start(GTK_BOX(panel), load_button, FALSE, FALSE, 0);
+        gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
 
-          // Displays index building results
-          index_output = make_text_output(250);
-          gtk_box_pack_start(GTK_BOX(panel), index_output, TRUE, TRUE, 0);
+        gtk_box_pack_start(
+            GTK_BOX(panel), heading, FALSE, FALSE, 0
+        );
 
-          gtk_box_pack_start(GTK_BOX(page_content), panel, TRUE, TRUE, 8);
-}else {
-          //Temporary workspace panel for the remaining pages 
-          GtkWidget *placeholder = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
-          gtk_container_set_border_width(GTK_CONTAINER(placeholder), 22);
-          gtk_style_context_add_class(gtk_widget_get_style_context(placeholder), "panel");
+        gtk_box_pack_start(
+            GTK_BOX(panel), note, FALSE, FALSE, 0
+        );
 
-          GtkWidget *heading = gtk_label_new(title);
-          gtk_label_set_xalign(GTK_LABEL(heading), 0.0f);
-          gtk_box_pack_start(GTK_BOX(placeholder), heading, FALSE, FALSE, 0);
+        gtk_box_pack_start(
+            GTK_BOX(page_content), panel, TRUE, TRUE, 8
+        );
 
-          GtkWidget *note = gtk_label_new("Controls and results for this section will appear here.");
-          gtk_label_set_xalign(GTK_LABEL(note), 0.0f);
-          gtk_box_pack_start(GTK_BOX(placeholder), note, FALSE, FALSE, 0);
-          gtk_box_pack_start(GTK_BOX(page_content), placeholder, FALSE, FALSE, 8);
-   }
-  gtk_widget_show_all(page_content);
+    } else if (g_strcmp0(page, "Documents") == 0) {
+
+        GtkWidget *panel = make_panel();
+
+        GtkWidget *choose_button =
+            make_button(
+                "Choose Document Folder",
+                G_CALLBACK(on_choose_folder_clicked)
+            );
+
+        gtk_box_pack_start(
+            GTK_BOX(panel), choose_button, FALSE, FALSE, 0
+        );
+
+        document_combo = gtk_combo_box_text_new();
+
+        gtk_box_pack_start(
+            GTK_BOX(panel), document_combo, FALSE, FALSE, 0
+        );
+
+        GtkWidget *view_button =
+            make_button(
+                "View Selected Document",
+                G_CALLBACK(on_view_document_clicked)
+            );
+
+        gtk_box_pack_start(
+            GTK_BOX(panel), view_button, FALSE, FALSE, 0
+        );
+
+        documents_output = make_text_output(300);
+
+        gtk_box_pack_start(
+            GTK_BOX(panel), documents_output, TRUE, TRUE, 0
+        );
+
+        gtk_box_pack_start(
+            GTK_BOX(page_content), panel, TRUE, TRUE, 8
+        );
+
+        // Refresh the document list when this page is opened.
+        refresh_documents_view();
+
+    } else if (g_strcmp0(page, "Index") == 0) {
+
+        GtkWidget *panel = make_panel();
+
+        GtkWidget *heading =
+            make_label("Index Management", "section-title");
+
+        gtk_box_pack_start(
+            GTK_BOX(panel), heading, FALSE, FALSE, 0
+        );
+
+        GtkWidget *note =
+            make_label(
+                "Build an inverted index from the loaded document "
+                "collection or manage a previously saved index.",
+                "body-copy"
+            );
+
+        gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
+
+        gtk_box_pack_start(
+            GTK_BOX(panel), note, FALSE, FALSE, 0
+        );
+
+        GtkWidget *build_button =
+            make_button(
+                "Build Index",
+                G_CALLBACK(on_build_index_clicked)
+            );
+
+        GtkWidget *save_button =
+            make_button(
+                "Save Index",
+                G_CALLBACK(on_save_index_clicked)
+            );
+
+        GtkWidget *load_button =
+            make_button(
+                "Load Index",
+                G_CALLBACK(on_load_index_clicked)
+            );
+
+        gtk_box_pack_start(
+            GTK_BOX(panel), build_button, FALSE, FALSE, 0
+        );
+
+        gtk_box_pack_start(
+            GTK_BOX(panel), save_button, FALSE, FALSE, 0
+        );
+
+        gtk_box_pack_start(
+            GTK_BOX(panel), load_button, FALSE, FALSE, 0
+        );
+
+        index_output = make_text_output(250);
+
+        gtk_box_pack_start(
+            GTK_BOX(panel), index_output, TRUE, TRUE, 0
+        );
+
+        gtk_box_pack_start(
+            GTK_BOX(page_content), panel, TRUE, TRUE, 8
+        );
+
+    } else {
+
+        // Temporary placeholder for pages not implemented yet.
+        GtkWidget *panel = make_panel();
+
+        GtkWidget *heading =
+            make_label(title, "section-title");
+
+        GtkWidget *note =
+            make_label(
+                "Controls and results for this section will appear here.",
+                "body-copy"
+            );
+
+        gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
+
+        gtk_box_pack_start(
+            GTK_BOX(panel), heading, FALSE, FALSE, 0
+        );
+
+        gtk_box_pack_start(
+            GTK_BOX(panel), note, FALSE, FALSE, 0
+        );
+
+        gtk_box_pack_start(
+            GTK_BOX(page_content), panel, TRUE, TRUE, 8
+        );
+    }
+
+    // Display the newly created page.
+    gtk_widget_show_all(page_content);
 }
 
 // Creates the vertical workspace container for the page components 
