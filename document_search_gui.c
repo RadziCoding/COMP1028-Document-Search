@@ -3372,6 +3372,44 @@ static void on_page_selected(const char *page, gpointer user_data){
   (void)user_data;
   pages_show_page(page);
 }
+/* ---------- Documents page ---------- */
+
+static void refresh_documents_view(void){
+          if(!documents_output) return;
+
+          GString *s = g_string_new(NULL);
+
+          if(collection.count == 0) {
+                    append_line(s, "No collection loaded. Choose a folder containing .txt files.");
+                    }else {
+                    g_string_append_printf("Folder: %s \nDocument loaded: %d\n\n", collection.folder, collection.count);
+                    g_string_append("ID   Filename                         Terms        Unique terms\n");
+                    g_string_append(s, "-----------------------------------------------------------------\n");
+
+                    for (int i = 0; i < colelction.count; i++){
+                              g_string_append_printf(s, "%-6d %-32.32s %-11ld %ld\n", collection.docs[i].id, collection.docs[i].id, collection.docs[i].filename, collection.docs[i].total_name, collection.docs[i].unique_terms);
+                      }
+                    }
+
+set_output(documents_output, s->str);
+g_string_free(s, TRUE);
+if (document_combo){
+          gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(document_combo));
+          for (int i = 0; i < collection.count; i++){
+                    char label[512];
+
+                    g_snprintf(label, sizeof label, "%d — %s", i, collection.docs[i].filename);
+
+                    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(document_combo), label);
+          }
+                    if(collection.count > 0){
+                              gtk_combo_box_set_active((document_combo), 0);
+                              
+                    }
+          
+     }
+}
+
 //Opens a folder chooser and loads the selected document collection 
 static void on_choose_folder_clicked(GtkButton *button, gpointer user_data) {
           (void)user_data;
@@ -3383,23 +3421,59 @@ static void on_choose_folder_clicked(GtkButton *button, gpointer user_data) {
           
      if(gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT){
                char *folder = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
+               
                int count = load_collection_from_folder(folder);
 
-               GtkWidget *message;
+               g_free(folder);
 
                if(count > 0){
-                         char text[128];
-                         snprintf(text, sizeof(text), "Successfully loaded %d doucuments.", count);
-                         message = gtk_message_dialog_new(GTK_WINDOW(parent), GTK_DIALOG_MODAL, GTK_MESSAGE_INFO, GTK_BUTTONS_OK, "%s", text);
-                    }else {
-                         message = gtk_message_dialog_new(GTK_WINDOW(parent), GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_OK, "NO documnets were loaded. PLease check the selected folder.");
-                    }
-               gtk_dialog_run(GTK_DIALOG(message));
-               gtk_widget_destroy(message);
-
-               g_free(folder);
+                          show_message("Documents loaded", "The document collection was loaded successfully. Build the index before searching.", GTK_MESSAGE_INFO);
+                         refresh_documents_view();
+                          }else {
+                         show_message("Load failed", "No .txt documents were loaded. Check the selected folder.", GTK_MESSAGE_WARNING);
      }
           gtk_widget_destroy(dialog);
+}
+
+static void on_view_document_clicked(GtkButton *button, gpointer data){
+
+          (void)button;
+          (void)data;
+
+          if(!collection.count || !document_combo){
+                show_message("No documents", "Load a document collection first.", GTK_MESSAGE_WARNING);
+                    return;
+          }
+          int id = gtk_combo_box_get_active(GTK_COMBO_BOX(document_combo));
+
+          if (id < 0 || id >= collection.count) return;
+
+          Document *d = &collection.count[id];
+
+          long len = 0;
+          char *contents = read_file(d->path, &len);
+
+          if(!contents){show_message("Read error", "The selected document could not be opended.", GTK_MESSAGE_ERROR);
+                       return;
+                       }
+          GString *s = g_string_new(NULL);
+
+          g_string_append_printf(s, "%s\nID: %d    Size: %ld bytes    Terms: %ld    Unique: %ld\n\n", d->filename, d->id, len, d->total_terms, d->unique_terms);
+
+          if(len == 0){
+                    g_string_append(s, "(Empty document)");
+          }else{
+                    g_string_append(s, contents, (gssize)(len > 1200 ? 1200 : len));
+
+                    if(len > 12000){
+                              g_string_append(s,  "\n\n[Preview truncated at 12,000 bytes]");
+                    }
+          }
+
+          set_output(documents_output, s->str);
+
+          g_string_free(s, TRUE);
+          free(contents);
 }
 
 // Main window 
