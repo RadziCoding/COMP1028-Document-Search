@@ -3675,10 +3675,25 @@ void pages_show_page(const char *page){
     title = "Search";
     description = "Search the loaded collection and inspect the the ranked results";
             
-    }else if (g_strcmp0(page, "Documents") == 0){
-    title = "Documents";
-    description = "Load, inspect and manage the document collection.";
-            
+     }else if(g_strcmp0(page, "Documents") == 0){
+     GtkWidget *panel = make_panel();
+
+      GtkWidget *choose_button = make_button("Choose Document Folder", G_CALLBACK(on_choose_folder_clicked));
+      gtk_box_pack_start(GTK_BOX(panel), choose_button, FALSE, FALSE, 0);
+
+       document_combo = gtk_combo_box_text_new();
+       gtk_box_pack_start(GTK_BOX(panel), document_combo, FALSE, FALSE, 0);
+
+       GtkWidget *view_button = make_button("View Selected Document", G_CALLBACK(on_view_document_clicked));
+        gtk_box_pack_start(GTK_BOX(panel), view_button, FALSE, FALSE, 0);
+
+       documents_output = make_text_output(300);
+       gtk_box_pack_start(GTK_BOX(panel), documents_output, TRUE, TRUE, 0);
+
+        gtk_box_pack_start(GTK_BOX(page_content), panel, TRUE, TRUE, 8);
+
+       refresh_documents_view();
+       
     }else if (g_strcmp0(page, "Index") == 0){
     title = "Index";
     description = "Build, save or load the inverted index.";
