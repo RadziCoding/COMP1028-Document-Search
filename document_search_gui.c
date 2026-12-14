@@ -797,7 +797,7 @@ static int find_txt_files_recursive(const char *root, const char *current, const
                     char child_path[PATH_LEN];
                     char child_relative[PATH_LEN];
 
-                    int path_len = snprint(child_path, sizeof child_path, "%s/%s", current, entry->d_name);
+                    int path_len = snprintf(child_path, sizeof child_path, "%s/%s", current, entry->d_name);
                     int rel_len;
 
                     if(relative[0] == '\0'){
@@ -816,7 +816,7 @@ static int find_txt_files_recursive(const char *root, const char *current, const
                     }
 
                     if (S_ISDIR(st.st_mode)){
-                              if(!find_txt_files_recursive(root, child_path, child_relative, docs, count, caapcity, skip_long, depth + 1)) {
+                              if(!find_txt_files_recursive(root, child_path, child_relative, docs, count, capcity, skip_long, depth + 1)) {
                                         closedir(dir);
                                         return 0;
                               }
