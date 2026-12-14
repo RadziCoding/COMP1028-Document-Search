@@ -801,9 +801,9 @@ static int find_txt_files_recursive(const char *root, const char *current, const
                     int rel_len;
 
                     if(relative[0] == '\0'){
-                              rel_len = snprint(child_relative, sizeof child_relative, "%s", entry->d_name);
+                              rel_len = snprintf(child_relative, sizeof child_relative, "%s", entry->d_name);
                     }else {
-                          rel_len = snprint(child_relative, sizeof child_relative, "%s/%s", relative, entry->d_name);    
+                          rel_len = snprintf(child_relative, sizeof child_relative, "%s/%s", relative, entry->d_name);    
                     }
                     if (path_len < 0 || path_len >= (int)sizeof child_path || rel_len < 0 || rel_len >= (int)sizeof child_relative){
                               (*skip_long)++;
