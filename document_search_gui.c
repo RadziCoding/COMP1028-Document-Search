@@ -3661,7 +3661,7 @@ static void clear_page_content(void) {
 
     // Destroy each widget in the list.
     for (GList *item = children; item != NULL; item = item->next){
-        gtk_widget_destroy(GTK_WIDGET(item->data))
+        gtk_widget_destroy(GTK_WIDGET(item->data));
     }
 
     // Free the list after destroying its widgets.
@@ -3985,7 +3985,7 @@ page_content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
 gtk_box_pack_start(GTK_BOX(workspace), page_content, TRUE, TRUE, 8);
           
 
-  gtk_box_pack_start(GTK_BOX(page_content), placeholder, FALSE, FALSE, 8);
+ 
 // Sets Home as default page when app launches initially
   pages_show_page("Home");
   return workspace; // completed work is returned to main app window 
