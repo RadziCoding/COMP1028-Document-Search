@@ -3364,6 +3364,263 @@ static void set_output(GtkWidget *scroll, const char *text) {
           }
 }
 
+// Refreshes the statistics page using the existing statistics functions
+static void refresh_statistics_view(void) {
+    if (!statistics_output) return;
+
+    if (collection.count == 0) {
+        set_output(statistics_output, "No collection loaded.\nLoad a document folder first.");
+        return;
+    }
+
+// Opens a file chooser for the queries or qrels file
+static void on_choose_eval_file_clicked(GtkButton *button, gpointer data) {
+
+    (void)button;
+
+    GtkWidget *entry = GTK_WIDGET(data);
+    GtkWidget *parent = gtk_widget_get_toplevel(GTK_WIDGET(button));
+
+    GtkWidget *dialog = gtk_file_chooser_dialog_new(
+        "Select Evaluation File",
+        GTK_WINDOW(parent),
+        GTK_FILE_CHOOSER_ACTION_OPEN,
+        "_Cancel", GTK_RESPONSE_CANCEL,
+        "_Open", GTK_RESPONSE_ACCEPT,
+        NULL
+    );
+
+    if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
+        char *filename = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
+        gtk_entry_set_text(GTK_ENTRY(entry), filename);
+        g_free(filename);
+    }
+
+    gtk_widget_destroy(dialog);
+}
+
+
+// Runs retrieval evaluation and displays the results in the GUI
+static void on_run_evaluation_clicked(GtkButton *button, gpointer data) {
+
+    (void)button;
+    (void)data;
+
+    if (!index_built || collection.count == 0) {
+        set_output(evaluation_output, "Build or load the index first.");
+        return;
+    }
+
+    const char *query_path = gtk_entry_get_text(GTK_ENTRY(queries_path_entry));
+    const char *qrels_path = gtk_entry_get_text(GTK_ENTRY(qrels_path_entry));
+    const char *k_text = gtk_entry_get_text(GTK_ENTRY(evaluation_k));
+
+    char *end;
+    long k = strtol(k_text, &end, 10);
+
+    if (query_path[0] == '\0' || qrels_path[0] == '\0') {
+        set_output(evaluation_output, "Please select both the queries file and the qrels file.");
+        return;
+    }
+
+    if (end == k_text || *end != '\0' || k < 1 || k > 100) {
+        set_output(evaluation_output, "Please enter a valid K value between 1 and 100.");
+        return;
+    }
+
+    Qrel *qrels = NULL;
+    int nqrels = 0;
+    int unmatched = 0;
+
+    if (!load_qrels(qrels_path, &qrels, &nqrels, &unmatched)) {
+        set_output(evaluation_output, "Unable to read the qrels file.");
+        return;
+    }
+
+    if (nqrels == 0) {
+        set_output(evaluation_output, "No usable relevance judgments were found.");
+        free(qrels);
+        return;
+    }
+
+    FILE *query_file = fopen(query_path, "r");
+    char *rel_flag = malloc((size_t)collection.count);
+
+    if (!query_file || !rel_flag) {
+        set_output(evaluation_output, "Unable to open the queries file or allocate memory.");
+
+        if (query_file) fclose(query_file);
+
+        free(rel_flag);
+        free(qrels);
+        return;
+    }
+
+    FILE *per_query = fopen("quality_queries.csv", "w");
+
+    if (per_query) {
+        fprintf(per_query, "query_id,terms,relevant_total,relevant_in_top_k,precision,recall,reciprocal_rank,latency_ms\n");
+    }
+
+    QualityTotals totals = {0};
+    int out_of_memory = 0;
+    char line[LINE_LEN];
+
+    while (read_line_from(query_file, line, sizeof line)) {
+
+        if (is_blank_line(line)) continue;
+
+        char *end;
+        long qid = strtol(line, &end, 10);
+
+        if (end == line || (*end != ' ' && *end != '\t' && *end != ',' && *end != '\0')) {
+            totals.malformed++;
+            continue;
+        }
+
+        while (*end == ' ' || *end == '\t' || *end == ',') {
+            end++;
+        }
+
+        int total_relevant = mark_relevant_docs(qrels, nqrels, (int)qid, rel_flag);
+
+        if (total_relevant == 0) {
+            totals.skipped++;
+            continue;
+        }
+
+        QueryScore score;
+
+        if (!score_one_query(end, (int)k, rel_flag, total_relevant, &score)) {
+            out_of_memory = 1;
+            break;
+        }
+
+        totals.evaluated++;
+        totals.sum_precision += score.precision;
+        totals.sum_recall += score.recall;
+        totals.sum_rr += score.rr;
+        totals.total_ms += score.ms;
+
+        if (score.ms > totals.max_ms) {
+            totals.max_ms = score.ms;
+        }
+
+        if (per_query) {
+            fprintf(per_query, "%ld,%d,%d,%d,%.6f,%.6f,%.6f,%.6f\n",
+                qid, score.nterms, total_relevant, score.hits,
+                score.precision, score.recall, score.rr, score.ms);
+        }
+    }
+
+    fclose(query_file);
+    free(rel_flag);
+    free(qrels);
+
+    if (per_query) fclose(per_query);
+
+    GString *output = g_string_new(NULL);
+
+    if (unmatched > 0) {
+        g_string_append_printf(output, "%d judgment(s) ignored because the document was not in the collection.\n\n", unmatched);
+    }
+
+    if (out_of_memory) {
+        g_string_append(output, "Out of memory during evaluation.");
+    } else if (totals.evaluated == 0) {
+        g_string_append_printf(output,
+            "No queries could be evaluated.\nSkipped: %d\nMalformed: %d",
+            totals.skipped, totals.malformed);
+    } else {
+
+        double n = (double)totals.evaluated;
+        double precision = totals.sum_precision / n;
+        double recall = totals.sum_recall / n;
+        double mrr = totals.sum_rr / n;
+        double avg_ms = totals.total_ms / n;
+        double throughput = totals.total_ms > 0.0 ? 1000.0 * n / totals.total_ms : 0.0;
+
+        g_string_append_printf(output,
+            "Evaluation completed successfully!\n\n"
+            "Scoring mode: %s\n"
+            "Queries evaluated: %d\n"
+            "Queries skipped: %d\n"
+            "Malformed queries: %d\n\n"
+            "Precision@%ld: %.4f\n"
+            "Recall@%ld: %.4f\n"
+            "MRR: %.4f\n\n"
+            "Average latency: %.4f ms\n"
+            "Maximum latency: %.4f ms\n"
+            "Throughput: %.2f queries/s\n\n"
+            "Results saved to quality.csv and quality_queries.csv.",
+            scoring_mode == 2 ? "TF-IDF" : "Term Frequency",
+            totals.evaluated, totals.skipped, totals.malformed,
+            k, precision, k, recall, mrr,
+            avg_ms, totals.max_ms, throughput);
+
+        FILE *f = fopen("quality.csv", "a");
+
+        if (f) {
+            if (file_is_empty(f)) {
+                fprintf(f, "scoring,k,queries_evaluated,queries_skipped,precision_at_k,recall_at_k,mrr,avg_latency_ms,max_latency_ms,throughput_qps\n");
+            }
+
+            fprintf(f, "%s,%ld,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.2f\n",
+                scoring_mode == 2 ? "tfidf" : "tf",
+                k, totals.evaluated, totals.skipped,
+                precision, recall, mrr, avg_ms, totals.max_ms, throughput);
+
+            fclose(f);
+        }
+    }
+
+    set_output(evaluation_output, output->str);
+    g_string_free(output, TRUE);
+}
+
+/* Append a line to a GString */
+static void append_line(GString *s, const char *line) {
+    g_string_append(s, line ? line : "");
+    g_string_append_c(s, '\n');
+}
+
+    FILE *temp = tmpfile();
+
+    if (!temp) {
+        set_output(statistics_output, "Unable to generate statistics.");
+        return;
+    }
+
+    write_stats(temp, 0);
+    fflush(temp);
+
+    fseek(temp, 0, SEEK_END);
+    long size = ftell(temp);
+    rewind(temp);
+
+    if (size < 0) {
+        set_output(statistics_output, "Unable to read statistics.");
+        fclose(temp);
+        return;
+    }
+
+    char *buffer = malloc((size_t)size + 1);
+
+    if (!buffer) {
+        set_output(statistics_output, "Memory allocation failed.");
+        fclose(temp);
+        return;
+    }
+
+    size_t bytes_read = fread(buffer, 1, (size_t)size, temp);
+    buffer[bytes_read] = '\0';
+
+    set_output(statistics_output, buffer);
+
+    free(buffer);
+    fclose(temp);
+}
+
 
 static void append_line(GString *s, const char *line){
           g_string_append(s, line ? line: "");
@@ -3637,6 +3894,7 @@ static GtkWidget *page_content;
 /* Main GTK window */
 static GtkWidget *main_window;
 
+
 // Removes the existing widgets from the dynamic page content area
 static void clear_page_content(void) {
     
@@ -3669,8 +3927,76 @@ static void clear_page_content(void) {
 
     index_output = NULL;
     statistics_output = NULL;
+          
+    queries_path_entry = NULL;
+    qrels_path_entry = NULL;
+    evaluation_k = NULL;
+    evaluation_output = NULL;
+          
+    settings_results = NULL;
+    settings_scoring = NULL;
+    settings_stopwords = NULL;
+    settings_status = NULL;      
 }
 
+static void on_apply_settings_clicked(GtkButton *button, gpointer data)
+{
+    int old_stopwords = use_stopwords;
+    int new_stopwords;
+    int response;
+
+    max_search_results =
+        gtk_spin_button_get_value_as_int(
+            GTK_SPIN_BUTTON(settings_results));
+
+    scoring_mode =
+        gtk_combo_box_get_active(
+            GTK_COMBO_BOX(settings_scoring)) + 1;
+
+    new_stopwords =
+        gtk_toggle_button_get_active(
+            GTK_TOGGLE_BUTTON(settings_stopwords));
+
+    use_stopwords = new_stopwords;
+
+    if (old_stopwords != new_stopwords && collection.count > 0)
+    {
+        GtkWidget *dialog = gtk_message_dialog_new(
+            GTK_WINDOW(gtk_widget_get_toplevel(settings_status)),
+            GTK_DIALOG_MODAL,
+            GTK_MESSAGE_QUESTION,
+            GTK_BUTTONS_YES_NO,
+            "Stopword settings changed. Rebuild the index now?"
+        );
+
+        response = gtk_dialog_run(GTK_DIALOG(dialog));
+        gtk_widget_destroy(dialog);
+
+        if (response == GTK_RESPONSE_YES)
+        {
+            build_index();
+            gtk_label_set_text(
+                GTK_LABEL(settings_status),
+                "Settings saved. Index rebuild requested."
+            );
+        }
+        else
+        {
+            index_built = 0;
+            gtk_label_set_text(
+                GTK_LABEL(settings_status),
+                "Settings saved. Please rebuild the index before searching."
+            );
+        }
+    }
+    else
+    {
+        gtk_label_set_text(
+            GTK_LABEL(settings_status),
+            "Settings saved successfully."
+        );
+    }
+}
 
 void pages_show_page(const char *page) {
 
@@ -3892,34 +4218,194 @@ void pages_show_page(const char *page) {
         search_output = make_text_output(350);
 
         gtk_box_pack_start(GTK_BOX(page_content), search_output, TRUE, TRUE, 8); 
-{
-
-    const char *message;
-
-    if (g_strcmp0(page, "Search") == 0) {
-
-        message =
-            "Search controls and ranked document results "
-            "will be available here.";
-
     } else if (g_strcmp0(page, "Statistics") == 0) {
 
-        message =
-            "Collection statistics and indexing information "
-            "will be displayed here.";
+        GtkWidget *heading = make_label("Collection Statistics", "section-title");
+        GtkWidget *note = make_label("Overview of your document collection and inverted index.", "body-copy");
 
-    } else if (g_strcmp0(page, "Evaluation") == 0) {
+        gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
 
-        message =
-            "Retrieval evaluation results, including precision, "
-            "recall and MRR, will be displayed here.";
+        gtk_box_pack_start(GTK_BOX(page_content), heading, FALSE, FALSE, 8);
+        gtk_box_pack_start(GTK_BOX(page_content), note, FALSE, FALSE, 4);
 
-    } else {
+        statistics_output = make_text_output(450);
 
-        message =
-            "Retrieval preferences and configuration options "
-            "will be available here.";
-    }
+        gtk_box_pack_start(GTK_BOX(page_content), statistics_output, TRUE, TRUE, 8);
+
+        refresh_statistics_view();
+              
+} else if (g_strcmp0(page, "Evaluation") == 0) {
+
+    GtkWidget *panel = make_panel();
+
+    GtkWidget *heading = make_label("Retrieval Evaluation", "section-title");
+    GtkWidget *note = make_label(
+        "Evaluate retrieval performance using Precision@K, Recall@K and MRR.",
+        "body-copy"
+    );
+
+    gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
+
+    gtk_box_pack_start(GTK_BOX(panel), heading, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(panel), note, FALSE, FALSE, 0);
+
+    queries_path_entry = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(queries_path_entry), "Queries file path");
+
+    GtkWidget *queries_button = make_button(
+        "Choose Queries File",
+        G_CALLBACK(on_choose_eval_file_clicked)
+    );
+
+    g_signal_connect(queries_button, "clicked",
+        G_CALLBACK(on_choose_eval_file_clicked), queries_path_entry);
+
+    qrels_path_entry = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(qrels_path_entry), "Qrels file path");
+
+    GtkWidget *qrels_button = make_button(
+        "Choose Qrels File",
+        G_CALLBACK(on_choose_eval_file_clicked)
+    );
+
+    g_signal_connect(qrels_button, "clicked",
+        G_CALLBACK(on_choose_eval_file_clicked), qrels_path_entry);
+
+    evaluation_k = gtk_entry_new();
+    gtk_entry_set_text(GTK_ENTRY(evaluation_k), "10");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(evaluation_k), "K (1-100)");
+
+    GtkWidget *run_button = make_button(
+        "Run Evaluation",
+        G_CALLBACK(on_run_evaluation_clicked)
+    );
+
+    evaluation_output = make_text_output(300);
+
+    gtk_box_pack_start(GTK_BOX(panel), queries_path_entry, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(panel), queries_button, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(panel), qrels_path_entry, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(panel), qrels_button, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(panel), evaluation_k, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(panel), run_button, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(panel), evaluation_output, TRUE, TRUE, 0);
+
+    gtk_box_pack_start(GTK_BOX(page_content), panel, TRUE, TRUE, 8);
+   else if (g_strcmp0(page, "Settings") == 0)
+{
+    GtkWidget *heading;
+    GtkWidget *note;
+    GtkWidget *row;
+    GtkWidget *apply_button;
+
+    heading = make_label("Settings", "page-title");
+    note = make_label(
+        "Customise your document search preferences.",
+        "page-description"
+    );
+
+    gtk_box_pack_start(
+        GTK_BOX(page_content), heading, FALSE, FALSE, 5
+    );
+    gtk_box_pack_start(
+        GTK_BOX(page_content), note, FALSE, FALSE, 10
+    );
+
+    /* Maximum search results */
+    row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+
+    gtk_box_pack_start(
+        GTK_BOX(row),
+        make_label("Maximum search results:", NULL),
+        FALSE, FALSE, 5
+    );
+
+    settings_results = gtk_spin_button_new_with_range(1, 100, 1);
+    gtk_spin_button_set_value(
+        GTK_SPIN_BUTTON(settings_results),
+        max_search_results
+    );
+
+    gtk_box_pack_start(
+        GTK_BOX(row), settings_results, FALSE, FALSE, 5
+    );
+    gtk_box_pack_start(
+        GTK_BOX(page_content), row, FALSE, FALSE, 8
+    );
+
+    /* Scoring mode */
+    row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+
+    gtk_box_pack_start(
+        GTK_BOX(row),
+        make_label("Scoring mode:", NULL),
+        FALSE, FALSE, 5
+    );
+
+    settings_scoring = gtk_combo_box_text_new();
+
+    gtk_combo_box_text_append_text(
+        GTK_COMBO_BOX_TEXT(settings_scoring),
+        "Term Frequency"
+    );
+
+    gtk_combo_box_text_append_text(
+        GTK_COMBO_BOX_TEXT(settings_scoring),
+        "TF-IDF"
+    );
+
+    gtk_combo_box_set_active(
+        GTK_COMBO_BOX(settings_scoring),
+        scoring_mode - 1
+    );
+
+    gtk_box_pack_start(
+        GTK_BOX(row), settings_scoring, FALSE, FALSE, 5
+    );
+    gtk_box_pack_start(
+        GTK_BOX(page_content), row, FALSE, FALSE, 8
+    );
+
+    /* Stopword setting */
+    settings_stopwords = gtk_check_button_new_with_label(
+        "Remove stopwords from documents and searches"
+    );
+
+    gtk_toggle_button_set_active(
+        GTK_TOGGLE_BUTTON(settings_stopwords),
+        use_stopwords
+    );
+
+    gtk_box_pack_start(
+        GTK_BOX(page_content),
+        settings_stopwords,
+        FALSE, FALSE, 8
+    );
+
+    /* Apply button */
+    apply_button = make_button(
+        "Apply Settings",
+        G_CALLBACK(on_apply_settings_clicked)
+    );
+
+    gtk_box_pack_start(
+        GTK_BOX(page_content),
+        apply_button,
+        FALSE, FALSE, 10
+    );
+
+    settings_status = gtk_label_new(
+        "Change your preferences and click Apply Settings."
+    );
+
+    gtk_label_set_xalign(GTK_LABEL(settings_status), 0.0);
+
+    gtk_box_pack_start(
+        GTK_BOX(page_content),
+        settings_status,
+        FALSE, FALSE, 5
+    );
+}
 
     GtkWidget *panel = make_panel();
 
