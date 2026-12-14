@@ -16,7 +16,7 @@
  * 6. Query, Ranking and Display ............. Chloe
  * 7. Statistics, Report, Saving Index........ Hema
  * 8. Loading Persistent Index ............... Hema
- * 9. View Document, Benchmark, Quality ...... Yaish
+ * 9. View Document, Benchmark, Quality ...... Chloe
  * 9b. Hash Table vs Linked-List Comparison .. Everyone
  * 10. Settings and Configuration ............ Yaish
  * 11. Menu and Main ......................... Yaish
