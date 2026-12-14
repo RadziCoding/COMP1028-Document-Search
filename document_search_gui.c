@@ -816,7 +816,7 @@ static int find_txt_files_recursive(const char *root, const char *current, const
                     }
 
                     if (S_ISDIR(st.st_mode)){
-                              if(!find_txt_files_recursive(root, child_path, child_relative, docs, count, capcity, skip_long, depth + 1)) {
+                              if(!find_txt_files_recursive(root, child_path, child_relative, docs, count, capacity, skip_long, depth + 1)) {
                                         closedir(dir);
                                         return 0;
                               }
@@ -3267,7 +3267,6 @@ typedef void (*PageNavigateFunc) (const char *page, gpointer user_data);
 
 static GtkWidget *page_title, *page_description, *page_tag;
 static GtkWidget *workspace, *page_content;
-static GtkWidget *main_window;
 
 /* Widgets whose values are needed by callback and are recreated whenever the user navigates to another page. */
 static GtkWidget *search_entry, *search_output;
@@ -3388,41 +3387,44 @@ static void on_page_selected(const char *page, gpointer user_data){
   pages_show_page(page);
 }
 /* ---------- Documents page ---------- */
-// Refreshes the document list and teh document selection dropdown.
+/* Refreshes the document list and the document selection dropdown. */
 static void refresh_documents_view(void) {
     if (!documents_output) return;
 
     GString *s = g_string_new(NULL);
 
     if (collection.count == 0) {
-    g_string_append(s, "No collection loaded.\n");
-    g_string_append(s, "Choose a folder containing .txt files.");
-}
+        g_string_append(s, "No collection loaded.\n");
+        g_string_append(s, "Choose a folder containing .txt files.\n");
+    } else {
+        g_string_append(s, "ID    Filename                          Terms       Unique terms\n");
+        g_string_append(s, "-------------------------------------------------------------------\n");
 
-        g_string_append( s, "ID    Filename                          Terms       Unique terms\n");
-
-        g_string_append(
-            s,
-            "-------------------------------------------------------------------\n");
-
-        for (int i = 0; i < collection.count; i++) { g_string_append_printf(s, "%-5d %-34.34s %-11ld %ld\n",collection.docs[i].id,collection.docs[i].filename,collection.docs[i].total_terms,collection.docs[i].unique_terms);
+        for (int i = 0; i < collection.count; i++) {
+            g_string_append_printf(s, "%-5d %-34.34s %-11ld %ld\n",
+                collection.docs[i].id,
+                collection.docs[i].filename,
+                collection.docs[i].total_terms,
+                collection.docs[i].unique_terms);
         }
     }
 
     set_output(documents_output, s->str);
     g_string_free(s, TRUE);
 
-    if (document_combo) {gtk_combo_box_text_remove_all( GTK_COMBO_BOX_TEXT(document_combo));
+    if (document_combo) {
+        gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(document_combo));
 
         for (int i = 0; i < collection.count; i++) {
             char label[512];
 
-            g_snprintf(label,sizeof label,"%d - %s",collection.docs[i].id,collection.docs[i].filename);
+            g_snprintf(label, sizeof label, "%d - %s",
+                collection.docs[i].id, collection.docs[i].filename);
 
-            gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(document_combo),label);
+            gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(document_combo), label);
         }
 
-        gtk_combo_box_set_active(GTK_COMBO_BOX(document_combo),collection.count > 0 ? 0 : -1);
+        gtk_combo_box_set_active(GTK_COMBO_BOX(document_combo), collection.count > 0 ? 0 : -1);
     }
 }
 
@@ -3634,17 +3636,6 @@ static GtkWidget *page_content;
 
 /* Main GTK window */
 static GtkWidget *main_window;
-
-/* Widgets used by page callbacks */
-static GtkWidget *search_entry;
-static GtkWidget *search_output;
-
-static GtkWidget *documents_output;
-static GtkWidget *document_combo;
-
-static GtkWidget *index_output;
-static GtkWidget *statistics_output;
-
 
 // Removes the existing widgets from the dynamic page content area
 static void clear_page_content(void) {
@@ -3877,12 +3868,31 @@ void pages_show_page(const char *page) {
             GTK_BOX(page_content), panel, TRUE, TRUE, 8
         );
 
-   } else if (
-    g_strcmp0(page, "Search") == 0 ||
-    g_strcmp0(page, "Statistics") == 0 ||
-    g_strcmp0(page, "Evaluation") == 0 ||
-    g_strcmp0(page, "Settings") == 0
-) {
+       } else if (g_strcmp0(page, "Search") == 0) {
+
+        GtkWidget *heading = make_label("Document Search", "section-title");
+        GtkWidget *note = make_label("Enter keywords to search the indexed document collection.", "body-copy");
+
+        gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
+
+        gtk_box_pack_start(GTK_BOX(page_content), heading, FALSE, FALSE, 8);
+        gtk_box_pack_start(GTK_BOX(page_content), note, FALSE, FALSE, 4);
+
+        search_entry = gtk_entry_new();
+        gtk_entry_set_placeholder_text(GTK_ENTRY(search_entry), "Enter search terms...");
+
+        gtk_box_pack_start(GTK_BOX(page_content), search_entry, FALSE, FALSE, 8);
+
+        GtkWidget *search_button = make_button("Search", G_CALLBACK(on_gui_search_clicked));
+
+        gtk_box_pack_start(GTK_BOX(page_content), search_button, FALSE, FALSE, 4);
+
+        g_signal_connect(search_entry, "activate", G_CALLBACK(on_gui_search_clicked), NULL);
+
+        search_output = make_text_output(350);
+
+        gtk_box_pack_start(GTK_BOX(page_content), search_output, TRUE, TRUE, 8); 
+{
 
     const char *message;
 
