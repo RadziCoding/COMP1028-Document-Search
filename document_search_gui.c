@@ -3394,8 +3394,10 @@ static void refresh_documents_view(void) {
 
     GString *s = g_string_new(NULL);
 
-    if (collection.count == 0) {g_string_append( s, "No collection loaded.\n", "Choose a folder containing .txt files.");
-    } else {g_string_append_printf(s,"Folder: %s\nDocuments loaded: %d\n\n",collection.folder,collection.count);
+    if (collection.count == 0) {
+    g_string_append(s, "No collection loaded.\n");
+    g_string_append(s, "Choose a folder containing .txt files.");
+}
 
         g_string_append( s, "ID    Filename                          Terms       Unique terms\n");
 
