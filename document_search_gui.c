@@ -789,7 +789,7 @@ static int find_txt_files_recursive(const char *root, const char *current, const
           if(dir == NULL){
                     return 1;
           }
-          struct dirent *entry 
+          struct dirent *entry;
           while ((entry = readdir(dir)) != NULL){
                     if(strcmp(entry->d_name, ".") ==0 || strcmp(entry->d_name, "..") == 0) {
                               continue;
@@ -4037,13 +4037,7 @@ static void on_nav_clicked(GtkButton *button, gpointer user_data) {
     }
     
 }
-// makes a label with a CSS class, aligned to the left
-static GtkWidget *make_label(const char *text, const char *css_class) {
-    GtkWidget *label = gtk_label_new(text);
-    gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
-    gtk_style_context_add_class(gtk_widget_get_style_context(label), css_class);
-    return label;
-}
+
 
 GtkWidget *sidebar_create(PageNavigateFunc navigate, gpointer user_data) {
     on_navigate = navigate;
